@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.1.0",
-    "description": "LEFT(구 ReFind) API 계약 1.1.0. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
+    "version": "1.2.0",
+    "description": "LEFT(구 ReFind) API 계약 1.2.0. 1.2.0은 영상 삭제(R9)를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
     {
@@ -12706,6 +12706,320 @@
         ],
         "x-access-policy": "admin 또는 해당 영상을 소유한 사건의 담당자. 전역 영상은 접근 권한 있는 사건에서 검색 가능한 범위에 한해 읽기 허용. 사건 전용 영상은 다른 사건에서 조회·검색·질의 사용 금지. 파일 URL 자체는 접근 권한이 아니다.",
         "x-response-model": "Video"
+      },
+      "delete": {
+        "tags": [
+          "관리자·녹화 영상"
+        ],
+        "summary": "영상·분석 결과 삭제(R9)",
+        "operationId": "delete_video",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다."
+          },
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "오류: MALFORMED_REQUEST",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "MALFORMED_REQUEST"
+            ]
+          },
+          "401": {
+            "description": "오류: UNAUTHENTICATED, SESSION_EXPIRED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNAUTHENTICATED",
+              "SESSION_EXPIRED"
+            ]
+          },
+          "403": {
+            "description": "오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID"
+            ]
+          },
+          "404": {
+            "description": "오류: RESOURCE_NOT_FOUND",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RESOURCE_NOT_FOUND"
+            ]
+          },
+          "422": {
+            "description": "오류: VALIDATION_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_ERROR"
+            ]
+          },
+          "429": {
+            "description": "오류: RATE_LIMITED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RATE_LIMITED"
+            ]
+          },
+          "500": {
+            "description": "오류: INTERNAL_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "INTERNAL_ERROR"
+            ]
+          },
+          "503": {
+            "description": "오류: DEPENDENCY_UNAVAILABLE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "DEPENDENCY_UNAVAILABLE"
+            ]
+          },
+          "409": {
+            "description": "오류: RESULT_REFERENCED, VIDEO_ANALYSIS_IN_PROGRESS",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RESULT_REFERENCED",
+              "VIDEO_ANALYSIS_IN_PROGRESS"
+            ]
+          }
+        },
+        "x-required-roles": [
+          "admin"
+        ],
+        "x-access-policy": "admin 전용.",
+        "x-response-model": "DeletedResponse",
+        "description": "관리자 전용. 영상 원본·재생본과 분석 결과(트랙렛·Re-ID 벡터·썸네일)를 즉시 지우며 되돌릴 수 없다. 전역 영상과 사건 영상 모두 대상이다. 판단 기록(decisions)이나 사건 기준 대상(query_tracklet_id)에 쓰인 장면이 있으면 기록 보존을 위해 RESULT_REFERENCED(409, context.reference_count). 분석 중(running)이면 VIDEO_ANALYSIS_IN_PROGRESS(409)이며, 워커 신호가 5분 넘게 끊긴 영상은 지울 수 있다. 대기(queued)·완료·실패 영상은 지울 수 있다. 지난 검색 후보에 들어 있던 장면은 후보에서 빠진다. 감사 기록 VIDEO_DELETE."
       }
     },
     "/api/videos/{video_id}/tracklets": {
@@ -30160,6 +30474,13 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.2.0",
+      "date": "2026-11-30",
+      "changes": [
+        "R9 DELETE /api/videos/{video_id} 추가(관리자, 영상·분석 결과 삭제, 판단·기준 대상 참조 시 409)"
+      ]
+    },
     {
       "version": "1.1.0",
       "date": "2026-11-27",

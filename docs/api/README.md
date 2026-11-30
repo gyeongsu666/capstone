@@ -1,11 +1,17 @@
 # LEFT API 명세서 (OpenAPI)
 
-- 작성일: 2026-11-16, 1.1.0 갱신: 2026-11-27
-- 명세 파일: [openapi.json](openapi.json) (OpenAPI 3.1.0, 버전 1.1.0)
+- 작성일: 2026-11-16, 1.1.0 갱신: 2026-11-27, 1.2.0 갱신: 2026-11-30
+- 명세 파일: [openapi.json](openapi.json) (OpenAPI 3.1.0, 버전 1.2.0)
 - 상태: 백엔드 구현 기준으로 확정한 계약입니다. 서버 구현과 실제 API 테스트는 아직 하지 않았습니다.
 - 이전 장별 MD 11개(초안 v0.1)는 이 파일로 대체했습니다.
-- 프론트 추가·변경 요청(R1~R7)과 프론트 정책: [frontend-api-requests.md](frontend-api-requests.md)
+- 프론트 추가·변경 요청(R1~R7, R9)과 프론트 정책: [frontend-api-requests.md](frontend-api-requests.md)
 - 기능 요구사항(SYS00~02): [../requirements.md](../requirements.md)
+
+## 1.2.0 변경 사항
+
+| 번호 | 변경 | 위치 |
+|---|---|---|
+| R9 | 영상·분석 결과 삭제 API 추가(관리자). 판단 기록·사건 기준 대상에 쓰인 장면이 있거나 분석 중이면 409 | `DELETE /api/videos/{video_id}` |
 
 ## 1.1.0 변경 사항
 
@@ -187,6 +193,7 @@
 | GET | `/api/videos/stats` | 녹화 영상 전체 현황 집계(R7) | 200 |
 | POST | `/api/videos` | 녹화 영상 업로드·분석 접수 | 202 |
 | POST | `/api/videos/{video_id}/analysis` | 실패한 영상 분석 재처리 | 202, 200 |
+| DELETE | `/api/videos/{video_id}` | 영상·분석 결과 삭제(R9) | 200 |
 
 ### 관리자·설정
 
