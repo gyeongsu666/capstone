@@ -283,6 +283,37 @@ export const videoHandlers = [
     }),
   ),
 
+  // 영상·분석 결과 삭제 · 관리자 · R9 (판단·기준 대상 참조나 분석 중이면 409)
+  http.delete(
+    '/api/videos/:videoId',
+    withMock(({ request, params }) => {
+      const user = requireUser(request);
+      requireAdmin(user);
+      settleTasks();
+      const v = findVideo(String(params.videoId));
+      if (!v) throw new MockError(404, 'RESOURCE_NOT_FOUND', '영상을 찾을 수 없어요.');
+      if (v.status === 'PROCESSING')
+        throw new MockError(409, 'VIDEO_ANALYSIS_IN_PROGRESS', '분석 중인 영상은 삭제할 수 없어요. 분석이 끝난 뒤 지워 주세요.');
+      const sceneIds = new Set(db.state.scenes.filter((s) => s.video_id === v.id).map((s) => s.id));
+      const candIds = new Set(db.state.candidates.filter((c) => sceneIds.has(c.scene_id)).map((c) => c.id));
+      const decisions = db.state.decisions.filter((d) => candIds.has(d.candidate_id)).length;
+      if (decisions)
+        throw new MockError(409, 'RESULT_REFERENCED', '판단 기록이 있는 장면이 있어 삭제할 수 없어요.');
+      const queries = Object.values(db.state.queries).filter(
+        (q) => q.tracklet_scene_id && sceneIds.has(q.tracklet_scene_id),
+      ).length;
+      if (queries)
+        throw new MockError(409, 'RESULT_REFERENCED', '사건의 기준 대상으로 쓰는 장면이 있어 삭제할 수 없어요.');
+      const id = String(videoPubId(v));
+      db.state.candidates = db.state.candidates.filter((c) => !candIds.has(c.id));
+      db.state.scenes = db.state.scenes.filter((s) => !sceneIds.has(s.id));
+      db.state.videos = db.state.videos.filter((x) => x.id !== v.id);
+      addAudit(user.id, 'DATA_DELETE', `영상 삭제 #${id}`, v.case_id ?? null);
+      db.save();
+      return HttpResponse.json<S['DeletedResponse']>({ id, deleted: true });
+    }),
+  ),
+
   // 사건에 추가한 영상 목록 · 사용자(맡은 사건만) · SYS02-009
   http.get(
     '/api/cases/:caseId/videos',

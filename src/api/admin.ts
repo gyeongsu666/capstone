@@ -243,6 +243,16 @@ export function useRetryVideo() {
   });
 }
 
+/** 영상·분석 결과 삭제(R9, 되돌릴 수 없음). 판단·기준 대상 참조나 분석 중이면 409 */
+export function useDeleteVideo() {
+  const invalidate = useInvalidateVideos();
+  return useMutation({
+    mutationFn: (id: string) =>
+      request<S['DeletedResponse']>('DELETE', `/videos/${idServer(id)}`),
+    onSuccess: invalidate,
+  });
+}
+
 // ---------- 시스템 설정 ----------
 
 export function useSettingsForm() {

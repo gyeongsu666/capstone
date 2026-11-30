@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Col,
+  Popconfirm,
   Progress,
   Row,
   Select,
@@ -12,8 +13,8 @@ import {
   Tag,
   type TableProps,
 } from 'antd';
-import { RedoOutlined, UploadOutlined } from '@ant-design/icons';
-import { useRetryVideo, useVideoStats, useVideos } from '@/api/admin';
+import { DeleteOutlined, RedoOutlined, UploadOutlined } from '@ant-design/icons';
+import { useDeleteVideo, useRetryVideo, useVideoStats, useVideos } from '@/api/admin';
 import { isApiError } from '@/api/client';
 import { useCameras } from '@/api/map';
 import type { AnalysisStatusView, VideoView } from '@/api/view';
@@ -68,6 +69,7 @@ export function VideosPage() {
   const { items, isLoading, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage } =
     useVideos({ status, cameraId: serverCameraId });
   const retry = useRetryVideo();
+  const remove = useDeleteVideo();
   // 상태 카드·지도: 전체 녹화 영상 현황(R7). 목록 필터와 상관없는 전체 집계
   const { data: stats } = useVideoStats();
   const selectedStats = serverCameraId ? stats?.byCamera[serverCameraId] : undefined;
@@ -132,24 +134,53 @@ export function VideosPage() {
     {
       title: '',
       key: 'action',
-      width: 100,
+      width: 130,
       align: 'right',
-      render: (_, v) =>
-        v.status === 'failed' ? (
-          <Button
-            size="small"
-            icon={<RedoOutlined />}
-            loading={retry.isPending && retry.variables === v.id}
-            onClick={() =>
-              retry.mutate(v.id, {
-                onSuccess: () => message.info(`${v.label} 재처리를 시작했어요.`),
-                onError: (e) => message.error(isApiError(e) ? e.detail : '재처리하지 못했어요.'),
-              })
-            }
-          >
-            재처리
-          </Button>
-        ) : null,
+      render: (_, v) => (
+        <Space size={4}>
+          {v.status === 'failed' && (
+            <Button
+              size="small"
+              icon={<RedoOutlined />}
+              loading={retry.isPending && retry.variables === v.id}
+              onClick={() =>
+                retry.mutate(v.id, {
+                  onSuccess: () => message.info(`${v.label} 재처리를 시작했어요.`),
+                  onError: (e) => message.error(isApiError(e) ? e.detail : '재처리하지 못했어요.'),
+                })
+              }
+            >
+              재처리
+            </Button>
+          )}
+          {v.status !== 'processing' && (
+            <Popconfirm
+              title="영상을 삭제할까요?"
+              description="원본과 분석 결과(인물 장면·썸네일)가 모두 지워지고 되돌릴 수 없어요."
+              okText="삭제"
+              okButtonProps={{ danger: true }}
+              cancelText="취소"
+              onConfirm={() =>
+                remove.mutateAsync(v.id).then(
+                  () => {
+                    if (highlight?.videoId === v.id) setHighlight(null);
+                    message.success(`${v.label}을 삭제했어요.`);
+                  },
+                  (e) => message.error(isApiError(e) ? e.detail : '삭제하지 못했어요.'),
+                )
+              }
+            >
+              <Button
+                size="small"
+                danger
+                aria-label={`${v.label} 삭제`}
+                icon={<DeleteOutlined />}
+                loading={remove.isPending && remove.variables === v.id}
+              />
+            </Popconfirm>
+          )}
+        </Space>
+      ),
     },
   ];
 

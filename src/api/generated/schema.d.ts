@@ -605,7 +605,11 @@ export interface paths {
         get: operations["get_video"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 영상·분석 결과 삭제(R9)
+         * @description 관리자 전용. 영상 원본·재생본과 분석 결과(트랙렛·Re-ID 벡터·썸네일)를 즉시 지우며 되돌릴 수 없다. 전역 영상과 사건 영상 모두 대상이다. 판단 기록(decisions)이나 사건 기준 대상(query_tracklet_id)에 쓰인 장면이 있으면 기록 보존을 위해 RESULT_REFERENCED(409, context.reference_count). 분석 중(running)이면 VIDEO_ANALYSIS_IN_PROGRESS(409)이며, 워커 신호가 5분 넘게 끊긴 영상은 지울 수 있다. 대기(queued)·완료·실패 영상은 지울 수 있다. 지난 검색 후보에 들어 있던 장면은 후보에서 빠진다. 감사 기록 VIDEO_DELETE.
+         */
+        delete: operations["delete_video"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7383,6 +7387,135 @@ export interface operations {
             };
             /** @description 오류: RESOURCE_NOT_FOUND */
             404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_video: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다. */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                video_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedResponse"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RESULT_REFERENCED, VIDEO_ANALYSIS_IN_PROGRESS */
+            409: {
                 headers: {
                     "X-Request-ID"?: string;
                     "Cache-Control"?: "no-store";
