@@ -21,6 +21,9 @@ DEFAULTS = {
     "MEDIA_ROOT_HOST": lambda: "./data/media",
     "WALK_ROUTE_PROVIDER": lambda: "tmap",
     "TMAP_APP_KEY": lambda: "",
+    # 컨테이너를 이 계정과 같은 uid로 돌린다(마운트 폴더 쓰기 권한)
+    "LEFT_UID": lambda: str(os.getuid()) if hasattr(os, "getuid") else "1000",
+    "LEFT_GID": lambda: str(os.getgid()) if hasattr(os, "getgid") else "1000",
 }
 
 

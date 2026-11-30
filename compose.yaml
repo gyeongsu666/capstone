@@ -13,6 +13,8 @@ x-backend-env: &backend-env
   WALK_ROUTE_PROVIDER: ${WALK_ROUTE_PROVIDER:-tmap}
   TMAP_APP_KEY: ${TMAP_APP_KEY:-}
   TZ: Asia/Seoul
+  # 컨테이너를 서버 계정과 같은 uid로 돌리므로 홈이 없다 → 캐시는 /tmp에
+  HOME: /tmp
 
 x-backend-volumes: &backend-volumes
   - ${MEDIA_ROOT_HOST:-./data/media}:/data/media
@@ -53,6 +55,8 @@ services:
     restart: unless-stopped
 
   api:
+    # 서버 계정 uid로 실행해야 마운트한 data/media·모델벤치에 쓸 수 있다(scripts/init_env.py가 LEFT_UID·LEFT_GID를 적는다)
+    user: "${LEFT_UID:-1000}:${LEFT_GID:-1000}"
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -72,6 +76,8 @@ services:
   # 사진 질의 특징 추출(YOLO 검출 + OpenVINO Re-ID, CPU), 후보 검색, 도보 경로
   # GPU 워커와 같은 이미지(사진 속 사람 검출에 YOLO가 필요). GPU는 붙이지 않는다
   worker-cpu:
+    # 서버 계정 uid로 실행해야 마운트한 data/media·모델벤치에 쓸 수 있다(scripts/init_env.py가 LEFT_UID·LEFT_GID를 적는다)
+    user: "${LEFT_UID:-1000}:${LEFT_GID:-1000}"
     build:
       context: .
       dockerfile: backend/Dockerfile.gpu
@@ -91,6 +97,8 @@ services:
 
   # 영상 사전 분석(YOLO26n + ByteTrack + Intel Re-ID)
   worker-gpu:
+    # 서버 계정 uid로 실행해야 마운트한 data/media·모델벤치에 쓸 수 있다(scripts/init_env.py가 LEFT_UID·LEFT_GID를 적는다)
+    user: "${LEFT_UID:-1000}:${LEFT_GID:-1000}"
     build:
       context: .
       dockerfile: backend/Dockerfile.gpu
@@ -110,6 +118,8 @@ services:
 
   # 실시간 감시(알고리즘 H): 스트림 카메라를 읽어 감시 중인 사건과 비교, 출현 알림 저장
   watch:
+    # 서버 계정 uid로 실행해야 마운트한 data/media·모델벤치에 쓸 수 있다(scripts/init_env.py가 LEFT_UID·LEFT_GID를 적는다)
+    user: "${LEFT_UID:-1000}:${LEFT_GID:-1000}"
     build:
       context: .
       dockerfile: backend/Dockerfile.gpu

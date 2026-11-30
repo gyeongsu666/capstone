@@ -48,7 +48,7 @@ case "$cmd" in
     api_exec python -m app.cli check-workers
     ;;
   gpu-check)
-    docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+    docker run --rm --gpus all nvidia/cuda:12.8.1-base-ubuntu22.04 nvidia-smi
     ;;
   logs)
     compose logs -f --tail 200 "$@"
