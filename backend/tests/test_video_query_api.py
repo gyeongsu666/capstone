@@ -116,6 +116,48 @@ def test_retry_only_failed(setup, sent_tasks):
 
 
 @pytest.mark.db
+def test_delete_video_removes_results_and_files(setup, as_user):
+    from app.db import session_scope
+    from app.media import abs_path
+    from sqlalchemy import func, select
+
+    from app.models import Case, Tracklet, TrackletEmbedding, Video
+
+    admin, cam = setup
+    vid = upload(admin, cam).json()["video_id"]
+    tid = make_done_video_with_tracklet(vid)
+    user = as_user("user1")
+    assert user.delete(f"/api/videos/{vid}").status_code == 403  # 관리자만
+
+    # 사건 기준 대상으로 쓰는 장면이 있으면 거절
+    case = user.post("/api/cases", {"title": "t", "person_type": "child", "person_name": "김민준",
+                                    "last_seen_at": "2026-11-20T08:00:00+09:00", "last_seen_location": PT(126.0, 34.0)}).json()
+    q = user.post(f"/api/cases/{case['case_id']}/query/tracklet", {"tracklet_id": str(tid), "expected_query_version": 1})
+    assert q.status_code == 200, q.text
+    ref = admin.delete(f"/api/videos/{vid}")
+    assert ref.status_code == 409 and ref.json()["error"]["code"] == "RESULT_REFERENCED"
+    with session_scope() as db:
+        db.get(Case, int(case["case_id"])).query_tracklet_id = None
+
+    # 분석 중(워커 신호가 살아 있음)이면 거절, 5분 넘게 끊겼으면 지울 수 있다
+    with session_scope() as db:
+        v = db.get(Video, vid)
+        v.status, v.heartbeat_at = "running", datetime.now(timezone.utc)
+    assert admin.delete(f"/api/videos/{vid}").json()["error"]["code"] == "VIDEO_ANALYSIS_IN_PROGRESS"
+    with session_scope() as db:
+        db.get(Video, vid).heartbeat_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+
+    ok = admin.delete(f"/api/videos/{vid}")
+    assert ok.status_code == 200 and ok.json() == {"id": str(vid), "deleted": True}
+    with session_scope() as db:
+        assert db.get(Video, vid) is None and db.get(Tracklet, tid) is None
+        assert db.scalar(select(func.count()).select_from(TrackletEmbedding).where(TrackletEmbedding.tracklet_id == tid)) == 0
+    assert not abs_path(f"videos/{vid}").exists() and not abs_path(f"tracklets/{vid}").exists()
+    assert admin.get(f"/api/videos/{vid}").status_code == 404
+    assert admin.delete(f"/api/videos/{vid}").status_code == 404
+
+
+@pytest.mark.db
 def test_tracklets_scene_thumbnail_and_stream(setup, as_user):
     from app.db import session_scope
     from app.media import abs_path

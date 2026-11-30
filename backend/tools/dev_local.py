@@ -220,7 +220,7 @@ def main() -> None:
         "REDIS_URL": "redis://127.0.0.1:6390/0",
         "MEDIA_ROOT": str(STATE / "media"),
         "SESSION_SECRET": "local-dev-secret-" + "x" * 24,
-        "ALLOWED_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173",
+        "ALLOWED_ORIGINS": os.environ.get("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"),
         "WALK_ROUTE_PROVIDER": "straight",
     })
     (STATE / "media").mkdir(parents=True, exist_ok=True)

@@ -23,7 +23,7 @@ from app.db import get_db
 from app.errors import ApiError
 from app.geo import point_ewkt
 from app.media import VIDEO_EXTS, abs_path, file_response, probe_video, remove_quietly, store_upload
-from app.models import Camera, Decision, Node, RetentionPolicy, SystemSettings, Tracklet, Video
+from app.models import Camera, Case, Decision, Node, RetentionPolicy, SystemSettings, Tracklet, Video
 from app.queue import new_task, publish
 from app.serializers import dump
 from app.video_view import (
@@ -292,6 +292,38 @@ def stream_video(video_id: int, auth: AuthContext = Depends(require_user), db: S
     if not video.playback_path:
         raise ApiError(409, "VIDEO_NOT_READY", "재생용 영상을 만드는 중이에요.")
     return file_response(video.playback_path, "video/mp4")
+
+
+STALE_RUNNING = timedelta(minutes=5)
+
+
+@router.delete("/api/videos/{video_id}", response_model=S.DeletedResponse, tags=["관리자·녹화 영상"], summary="영상·분석 결과 삭제")
+def delete_video(video_id: int, request: Request, auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    """R9: 영상과 분석 결과(트랙렛·벡터·썸네일·재생본)를 지운다. 되돌릴 수 없다.
+
+    판단 기록이나 사건 기준 대상에 쓰인 장면이 있으면 기록 보존을 위해 거절한다.
+    지난 검색 후보에 들어 있던 장면은 후보에서 빠진다. 분석 중이면 거절하되, 워커 신호가 5분 넘게 끊긴 영상은 지울 수 있다.
+    """
+    video = db.scalar(select(Video).where(Video.id == video_id).with_for_update())
+    if video is None:
+        raise ApiError(404, "RESOURCE_NOT_FOUND", "영상을 찾을 수 없어요.")
+    if video.status == "running" and utcnow() - (video.heartbeat_at or video.updated_at) < STALE_RUNNING:
+        raise ApiError(409, "VIDEO_ANALYSIS_IN_PROGRESS", "분석 중인 영상은 삭제할 수 없어요. 분석이 끝난 뒤 지워 주세요.")
+    tracklet_ids = select(Tracklet.id).where(Tracklet.video_id == video.id)
+    decisions = db.scalar(select(func.count()).select_from(Decision).where(Decision.tracklet_id.in_(tracklet_ids)))
+    if decisions:
+        raise ApiError(409, "RESULT_REFERENCED", "판단 기록이 있는 장면이 있어 삭제할 수 없어요.", context={"reference_count": decisions})
+    queries = db.scalar(select(func.count()).select_from(Case).where(Case.query_tracklet_id.in_(tracklet_ids)))
+    if queries:
+        raise ApiError(409, "RESULT_REFERENCED", "사건의 기준 대상으로 쓰는 장면이 있어 삭제할 수 없어요.", context={"reference_count": queries})
+    case_id = video.case_id
+    db.execute(delete(Tracklet).where(Tracklet.video_id == video.id))  # 벡터·검색 후보는 ON DELETE CASCADE
+    db.delete(video)  # 분석 작업(tasks)도 함께 지워진다. 대기 중인 워커는 영상이 없으면 그냥 끝난다
+    record_audit(db, request, auth.user, "VIDEO_DELETE", "video", video_id, case_id=case_id)
+    db.commit()
+    remove_quietly(f"videos/{video_id}")
+    remove_quietly(f"tracklets/{video_id}")
+    return {"id": str(video_id), "deleted": True}
 
 
 # ---------------------------------------------------------------- 사건 영상
