@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { CustomOverlayMap } from 'react-kakao-maps-sdk';
-import type { CameraVideoStats, CameraView } from '@/api/view';
+import { cameraLabel, type CameraVideoStats, type CameraView } from '@/api/view';
 import { KakaoMap } from '@/map';
 import { PRIMARY, statusColor } from '@/theme';
 
@@ -88,8 +88,8 @@ export function VideoCameraMap({
             <button
               type="button"
               onClick={() => onSelect(selected ? undefined : c.id)}
-              title={`${c.code} ${c.name} · 영상 ${s?.total ?? 0}개${s?.failed ? ` · 실패 ${s.failed}` : ''}`}
-              aria-label={`${c.code} ${c.name}`}
+              title={`${cameraLabel(c)} · 영상 ${s?.total ?? 0}개${s?.failed ? ` · 실패 ${s.failed}` : ''}`}
+              aria-label={cameraLabel(c)}
               aria-pressed={selected}
               style={{
                 all: 'unset',

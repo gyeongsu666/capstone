@@ -17,7 +17,7 @@ import { DeleteOutlined, RedoOutlined, UploadOutlined } from '@ant-design/icons'
 import { useDeleteVideo, useRetryVideo, useVideoStats, useVideos } from '@/api/admin';
 import { isApiError } from '@/api/client';
 import { useCameras } from '@/api/map';
-import type { AnalysisStatusView, VideoView } from '@/api/view';
+import { cameraLabel, type AnalysisStatusView, type VideoView } from '@/api/view';
 import { TableFrame } from '@/app/layout/frames';
 import { PageHeader } from '@/app/layout/PageHeader';
 import { AnalysisStatusBadge } from '@/components/StatusBadge';
@@ -233,7 +233,10 @@ export function VideosPage() {
               {selectedCamera ? (
                 <Space direction="vertical" size={8} style={{ width: '100%' }}>
                   <div>
-                    <b className="num">{selectedCamera.code}</b> {selectedCamera.name}
+                    {selectedCamera.code !== selectedCamera.name && (
+                      <b className="num">{selectedCamera.code} </b>
+                    )}
+                    {selectedCamera.name}
                     <div className="num" style={{ fontSize: 12, color: 'rgba(0,0,0,0.6)' }}>
                       전체 현황 기준 · 영상 {selectedStats?.total ?? 0}개 · 완료{' '}
                       {selectedStats?.done ?? 0} · 분석 중{' '}
@@ -266,7 +269,7 @@ export function VideosPage() {
           <Card
             style={{ flex: 1, minWidth: 0 }}
             title={
-              selectedCamera ? `${selectedCamera.code} ${selectedCamera.name} 영상` : '녹화 영상'
+              selectedCamera ? `${cameraLabel(selectedCamera)} 영상` : '녹화 영상'
             }
             extra={
               <Space>
@@ -278,7 +281,7 @@ export function VideosPage() {
                     { value: ALL, label: '전체 카메라' },
                     ...cameras
                       .filter((c) => c.source === 'fixed')
-                      .map((c) => ({ value: c.id, label: `${c.code} ${c.name}` })),
+                      .map((c) => ({ value: c.id, label: cameraLabel(c) })),
                   ]}
                 />
                 <Select

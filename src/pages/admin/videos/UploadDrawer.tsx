@@ -4,6 +4,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useUploadVideo } from '@/api/admin';
 import { isApiError } from '@/api/client';
 import { useCameras } from '@/api/map';
+import { cameraLabel } from '@/api/view';
 import { CameraLayer, KakaoMap } from '@/map';
 import { statusColor } from '@/theme';
 
@@ -85,7 +86,7 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
             showSearch
             optionFilterProp="label"
             placeholder="고정 CCTV"
-            options={fixed.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))}
+            options={fixed.map((c) => ({ value: c.id, label: cameraLabel(c) }))}
           />
         </Form.Item>
         <div
@@ -112,7 +113,7 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
                 }}
               >
                 {selected
-                  ? `${selected.code} ${selected.name} · ${selected.directionDeg}° 방향`
+                  ? `${cameraLabel(selected)} · ${selected.directionDeg}° 방향`
                   : '카메라를 고르거나 지도에서 누르세요'}
               </span>
             }

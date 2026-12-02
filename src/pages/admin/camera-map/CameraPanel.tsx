@@ -54,7 +54,8 @@ export function CameraPanel({
 
   useEffect(() => {
     form.setFieldsValue({
-      code: camera?.code ?? '',
+      // 코드 없이 이름만 있는 카메라는 코드 칸을 비운다(저장 때 이름이 두 번 붙지 않게)
+      code: camera && camera.code !== camera.name ? camera.code : '',
       name: camera?.name ?? '',
       directionDeg: camera?.directionDeg ?? 0,
       fovDeg: camera?.fovDeg ?? 90,
@@ -73,7 +74,7 @@ export function CameraPanel({
       message.warning('지도에서 위치를 찍으세요.');
       return;
     }
-    const body = { ...v, code: v.code.trim(), name: v.name.trim(), location };
+    const body = { ...v, code: (v.code ?? '').trim(), name: v.name.trim(), location };
     if (isNew) {
       create.mutate(body, {
         onSuccess: (c) => {
@@ -88,7 +89,7 @@ export function CameraPanel({
         { id: camera.id, version: camera.version, ...body },
         {
           onSuccess: () => {
-            message.success(`${body.code} 카메라를 고쳤어요.`);
+            message.success(`${body.code || body.name} 카메라를 고쳤어요.`);
             onDone();
           },
         },
@@ -117,7 +118,7 @@ export function CameraPanel({
         onFinish={submit}
         size="small"
       >
-        <Form.Item name="code" label="코드" rules={[{ required: true, message: '예: C13' }]}>
+        <Form.Item name="code" label="코드" extra="없으면 비워 두세요">
           <Input placeholder="C13" maxLength={10} />
         </Form.Item>
         <Form.Item

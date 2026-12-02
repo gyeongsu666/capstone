@@ -1,5 +1,5 @@
 import { CustomOverlayMap, Polygon } from 'react-kakao-maps-sdk';
-import type { CameraView } from '@/api/view';
+import { cameraLabel, type CameraView } from '@/api/view';
 import { sector } from '@/map/geo';
 import { mapColor } from '@/theme';
 
@@ -54,8 +54,8 @@ export function CameraLayer({
             <button
               type="button"
               onClick={() => onSelect?.(c)}
-              title={`${c.code} ${c.name}${c.analyzed ? '' : ' (분석 전)'}`}
-              aria-label={`${c.code} ${c.name}`}
+              title={`${cameraLabel(c)}${c.analyzed ? '' : ' (분석 전)'}`}
+              aria-label={cameraLabel(c)}
               style={{
                 all: 'unset',
                 cursor: onSelect ? 'pointer' : 'default',

@@ -140,6 +140,10 @@ export function splitCameraName(full: string) {
   return m ? { code: m[1].toUpperCase(), name: m[2] } : { code: full, name: full };
 }
 
+/** 화면 표시용 카메라 이름. 코드가 없어 코드와 이름이 같으면 한 번만 쓴다 */
+export const cameraLabel = (c: { code: string; name: string }) =>
+  c.code && c.code !== c.name ? `${c.code} ${c.name}` : c.name;
+
 export const fromServerCamera = (c: S['Camera'], source: CameraView['source']): CameraView => {
   const { code, name } = splitCameraName(c.name);
   return {
