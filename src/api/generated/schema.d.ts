@@ -317,7 +317,7 @@ export interface paths {
         put?: never;
         /**
          * 후보 검색 실행
-         * @description 동기/비동기 모두 search_id 발급. 결과 스냅샷과 질의·조건·사건 버전을 보존. 실행 중 기준 변경 시 검색 결과를 stale로 표시.
+         * @description 동기/비동기 모두 search_id 발급. 결과 스냅샷과 질의·조건·사건 버전을 보존. 실행 중 기준 변경 시 검색 결과를 stale로 표시. 후보 순서는 동선 순서다. 앞으로 검색은 기준 시각 뒤 먼저 나타난 장면부터, 뒤로 검색은 기준 바로 앞 장면부터. 같은 시각이면 점수(유사도에서 방향 불일치·시간 확인 감점을 뺀 값)가 높은 순. 유사도가 높은 나중 장면을 먼저 확정해 중간 카메라를 건너뛰지 않게 하려는 것이다.
          */
         post: operations["create_candidate_search"];
         delete?: never;
@@ -352,7 +352,7 @@ export interface paths {
         };
         /**
          * 검색 후보 목록·판단 근거
-         * @description search_id 필수. stale 결과는 조회 가능하나 새 판정 불가. 사용자에게 stale 표시 후 재검색.
+         * @description search_id 필수. stale 결과는 조회 가능하나 새 판정 불가. 사용자에게 stale 표시 후 재검색. 후보 순서는 동선 순서다. 앞으로 검색은 기준 시각 뒤 먼저 나타난 장면부터, 뒤로 검색은 기준 바로 앞 장면부터. 같은 시각이면 점수(유사도에서 방향 불일치·시간 확인 감점을 뺀 값)가 높은 순. 유사도가 높은 나중 장면을 먼저 확정해 중간 카메라를 건너뛰지 않게 하려는 것이다.
          */
         get: operations["list_candidates"];
         put?: never;

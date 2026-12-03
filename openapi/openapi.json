@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.3.0",
-    "description": "LEFT(구 ReFind) API 계약 1.3.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
+    "version": "1.3.1",
+    "description": "LEFT(구 ReFind) API 계약 1.3.1. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
     {
@@ -6886,7 +6886,7 @@
         ],
         "x-access-policy": "admin 또는 사건 주 담당자·공동 담당자. 비담당 사건은 404. 조회 대상 ID와 사건 소속을 매 요청 검사.",
         "x-response-model": "SearchRun",
-        "description": "동기/비동기 모두 search_id 발급. 결과 스냅샷과 질의·조건·사건 버전을 보존. 실행 중 기준 변경 시 검색 결과를 stale로 표시.",
+        "description": "동기/비동기 모두 search_id 발급. 결과 스냅샷과 질의·조건·사건 버전을 보존. 실행 중 기준 변경 시 검색 결과를 stale로 표시. 후보 순서는 동선 순서다. 앞으로 검색은 기준 시각 뒤 먼저 나타난 장면부터, 뒤로 검색은 기준 바로 앞 장면부터. 같은 시각이면 점수(유사도에서 방향 불일치·시간 확인 감점을 뺀 값)가 높은 순. 유사도가 높은 나중 장면을 먼저 확정해 중간 카메라를 건너뛰지 않게 하려는 것이다.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7517,7 +7517,7 @@
         ],
         "x-access-policy": "admin 또는 사건 주 담당자·공동 담당자. 비담당 사건은 404. 조회 대상 ID와 사건 소속을 매 요청 검사.",
         "x-response-model": "CandidatePage",
-        "description": "search_id 필수. stale 결과는 조회 가능하나 새 판정 불가. 사용자에게 stale 표시 후 재검색."
+        "description": "search_id 필수. stale 결과는 조회 가능하나 새 판정 불가. 사용자에게 stale 표시 후 재검색. 후보 순서는 동선 순서다. 앞으로 검색은 기준 시각 뒤 먼저 나타난 장면부터, 뒤로 검색은 기준 바로 앞 장면부터. 같은 시각이면 점수(유사도에서 방향 불일치·시간 확인 감점을 뺀 값)가 높은 순. 유사도가 높은 나중 장면을 먼저 확정해 중간 카메라를 건너뛰지 않게 하려는 것이다."
       }
     },
     "/api/cases/{case_id}/decisions": {
@@ -30845,6 +30845,13 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.3.1",
+      "date": "2026-12-03",
+      "changes": [
+        "후보 순서를 유사도 순에서 동선 순서(기준 시각에서 가까운 장면부터, 같은 시각이면 점수 순)로 변경. 스키마 변경 없음"
+      ]
+    },
     {
       "version": "1.3.0",
       "date": "2026-12-03",

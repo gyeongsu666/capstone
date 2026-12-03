@@ -368,18 +368,15 @@ export const fromServerSearchRun = (s: S['SearchRun']): SearchRunView => ({
 
 /**
  * 대기열: 아직 판단하지 않은 후보 + 보류(맨 뒤). 확정·제외는 빠진다.
- * 시간 조건 밖 후보(확인 요청)는 조건 안 후보 뒤에, 그 안에서는 유사도 순.
+ * 순서는 서버 순위 그대로(동선 순서: 기준 시각에서 가까운 장면부터). 유사도로 다시 정렬하지 않는다
+ * — 유사도가 높은 나중 장면을 먼저 확정하면 중간 카메라가 다음 검색에서 빠지기 때문.
  */
 export function toQueue(search: S['SearchRun'], items: S['Candidate'][]): QueueView {
   const list = items
     .map(fromServerCandidate)
     .filter((c) => c.status === 'pending' || c.status === 'held')
-    .sort(
-      (a, b) =>
-        Number(a.status === 'held') - Number(b.status === 'held') ||
-        Number(a.outOfFilter) - Number(b.outOfFilter) ||
-        b.similarity - a.similarity,
-    );
+    // 안정 정렬: 보류만 맨 뒤로, 나머지는 서버 순서 유지
+    .sort((a, b) => Number(a.status === 'held') - Number(b.status === 'held'));
   return { search: fromServerSearchRun(search), items: list };
 }
 
