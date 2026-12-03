@@ -21,7 +21,8 @@ api_exec() { compose exec -T api "$@"; }
 
 # 프론트 소스: 같은 저장소의 frontend 브랜치를 ./frontend 작업 폴더(git worktree)로 둔다
 fetch_frontend() {
-  git fetch -q origin frontend
+  # 서버 클론이 backend 브랜치만 추적해도 되게 원격 참조를 직접 지정한다
+  git fetch -q origin +refs/heads/frontend:refs/remotes/origin/frontend
   if [[ -e frontend/.git ]]; then
     git -C frontend checkout -q --detach origin/frontend
   else
