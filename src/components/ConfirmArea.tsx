@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Tag } from 'antd';
 import { CheckOutlined, CloseOutlined, PauseOutlined } from '@ant-design/icons';
+import { useSceneDetail } from '@/api/tracking';
 import type { CandidateView, VerdictView } from '@/api/view';
 import { ReasonList } from '@/components/ReasonList';
-import { HighlightPlayer } from '@/components/VideoPlayer';
+import { ClipPlayer, VideoPlayerModal } from '@/components/VideoPlayer';
 import { statusColor } from '@/theme';
 import { formatSimilarity, formatTime } from '@/utils/format';
 
@@ -67,6 +68,9 @@ export function ConfirmArea({
 
   const hasOverlap = c.reasons.some((r) => r.kind === 'overlap');
   const imgWidth = compact ? 96 : 200;
+  // 후보 장면: 대기열 응답에는 재생 주소가 없어 장면 상세(재생 주소·박스)를 받는다
+  const { data: detail, isLoading: detailLoading } = useSceneDetail(c.scene.id);
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <section
@@ -105,13 +109,27 @@ export function ConfirmArea({
             기준
           </figcaption>
         </figure>
-        <figure style={{ margin: 0, width: imgWidth, flex: 'none', textAlign: 'center' }}>
-          <HighlightPlayer scene={c.scene} />
+        <figure
+          // 영상은 가로로 길어서 사진보다 넓게, 화면이 좁으면 줄어든다(근거 칸 최소 너비 유지)
+          style={{
+            margin: 0,
+            flex: '1 1 0',
+            minWidth: compact ? 96 : 160,
+            maxWidth: compact ? 200 : 380,
+            textAlign: 'center',
+          }}
+        >
+          <ClipPlayer
+            scene={detail?.scene ?? c.scene}
+            track={detail?.track}
+            loading={detailLoading}
+            onExpand={detail?.scene.videoUrl ? () => setExpanded(true) : undefined}
+          />
           <figcaption className="num" style={{ fontSize: 12, marginTop: 4, fontWeight: 600 }}>
             {c.scene.cameraCode} {formatTime(c.scene.startAt)}
           </figcaption>
         </figure>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ flex: '1 1 0', minWidth: compact ? 100 : 150 }}>
           <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>유사도</div>
           <div
             className="num"
@@ -182,6 +200,11 @@ export function ConfirmArea({
           </>
         )}
       </div>
+      <VideoPlayerModal
+        scene={expanded && detail ? detail.scene : null}
+        track={detail?.track}
+        onClose={() => setExpanded(false)}
+      />
     </section>
   );
 }

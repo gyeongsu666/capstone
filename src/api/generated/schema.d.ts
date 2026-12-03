@@ -612,7 +612,11 @@ export interface paths {
         delete: operations["delete_video"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * 영상 정보(카메라·녹화 시작 시각) 수정(R10)
+         * @description 관리자 전용. 업로드 때 잘못 넣은 카메라·녹화 시작 시각을 고친다. 보낸 항목만 바꾸며, 다시 분석하지 않고 분석 결과를 함께 옮긴다. 녹화 시작 시각을 바꾸면 장면(트랙렛) start_at·end_at을 같은 만큼 옮긴다(영상 안 위치·trajectory offset은 그대로). 카메라는 전역 녹화 영상만 바꿀 수 있고 전역 카메라만 고를 수 있다(사건 영상·사건 카메라는 CASE_CAMERA_NOT_ALLOWED 409). 카메라를 바꾸면 장면의 camera_id와 entry/exit 노드를 새 카메라 기준으로 다시 정한다. 판단 기록이나 사건 기준 대상에 쓰인 장면이 있으면 RESULT_REFERENCED(409), 분석 중이면 VIDEO_ANALYSIS_IN_PROGRESS(409, 워커 신호가 5분 넘게 끊긴 영상은 허용). 이 영상 장면이 후보였던 지난 검색은 낡은(stale) 검색이 된다. 영상에는 version이 없어 expected_version을 받지 않는다. 감사 기록 VIDEO_UPDATE.
+         */
+        patch: operations["update_video"];
         trace?: never;
     };
     "/api/videos/{video_id}/tracklets": {
@@ -2355,6 +2359,15 @@ export interface components {
              * @description 시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422.
              */
             as_of: string;
+        };
+        /** @description R10. 보낸 항목만 바꾼다. 카메라는 전역 녹화 영상만. */
+        VideoUpdateRequest: {
+            camera_id?: number;
+            /**
+             * Format: date-time
+             * @description 시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422.
+             */
+            recorded_start_at?: string;
         };
     };
     responses: never;
@@ -7526,6 +7539,150 @@ export interface operations {
                 };
             };
             /** @description 오류: VALIDATION_ERROR */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_video: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다. */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                video_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Video"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RESULT_REFERENCED, VIDEO_ANALYSIS_IN_PROGRESS, CASE_CAMERA_NOT_ALLOWED */
+            409: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR, CAMERA_NOT_FOUND, INVALID_RECORDED_START_AT */
             422: {
                 headers: {
                     "X-Request-ID"?: string;

@@ -8,7 +8,8 @@ import {
   useSetQueryTracklet,
   useVideoPeople,
 } from '@/api/tracking';
-import type { BoxView, PickableVideoView, TrackPointView, VideoPersonView } from '@/api/view';
+import type { BoxView, PickableVideoView, VideoPersonView } from '@/api/view';
+import { boxAt } from '@/utils/box';
 import { useIsAdmin } from '@/stores/auth';
 import { PRIMARY } from '@/theme';
 
@@ -22,38 +23,6 @@ const GROUP_LABEL: Record<PickableVideoView['group'], string> = {
 const PREFETCH_BEFORE = 2;
 const PREFETCH_AFTER = 10;
 const MAX_TRACK_FETCH = 30;
-
-/** 재생 시각의 박스. 두 점 사이는 이어서 그리고, 구간 밖이면 없음 */
-function boxAtTime(track: TrackPointView[], t: number): BoxView | null {
-  if (track.length === 0) return null;
-  const first = track[0];
-  const last = track[track.length - 1];
-  if (t < first.t - 0.3 || t > last.t + 0.3) return null;
-  if (t <= first.t) return first;
-  if (t >= last.t) return last;
-  let lo = 0;
-  let hi = track.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (track[mid].t <= t) lo = mid;
-    else hi = mid;
-  }
-  const a = track[lo];
-  const b = track[hi];
-  // 점 사이가 너무 멀면(그 사이 사람이 안 보였음) 가까운 점만 잠깐 보여준다
-  if (b.t - a.t > 2) {
-    if (t - a.t <= 0.5) return a;
-    if (b.t - t <= 0.5) return b;
-    return null;
-  }
-  const k = (t - a.t) / (b.t - a.t);
-  return {
-    x: a.x + (b.x - a.x) * k,
-    y: a.y + (b.y - a.y) * k,
-    w: a.w + (b.w - a.w) * k,
-    h: a.h + (b.h - a.h) * k,
-  };
-}
 
 const fmtSec = (sec: number) => {
   const s = Math.max(0, Math.floor(sec));
@@ -142,7 +111,7 @@ export function PersonPickerModal({
   const visible = useMemo(
     () =>
       people
-        .map((p) => ({ person: p, box: tracks[p.id] ? boxAtTime(tracks[p.id], t) : null }))
+        .map((p) => ({ person: p, box: tracks[p.id] ? boxAt(tracks[p.id], t) : null }))
         .filter((x): x is { person: VideoPersonView; box: BoxView } => !!x.box),
     [people, tracks, t],
   );

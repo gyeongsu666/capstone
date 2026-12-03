@@ -13,7 +13,7 @@ import {
   Tag,
   type TableProps,
 } from 'antd';
-import { DeleteOutlined, RedoOutlined, UploadOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, RedoOutlined, UploadOutlined } from '@ant-design/icons';
 import { useDeleteVideo, useRetryVideo, useVideoStats, useVideos } from '@/api/admin';
 import { isApiError } from '@/api/client';
 import { useCameras } from '@/api/map';
@@ -25,6 +25,7 @@ import { PRIMARY, statusColor } from '@/theme';
 import { formatDateTime } from '@/utils/format';
 import { UploadDrawer } from '@/pages/admin/videos/UploadDrawer';
 import { VideoCameraMap } from '@/pages/admin/videos/VideoCameraMap';
+import { VideoEditModal } from '@/pages/admin/videos/VideoEditModal';
 
 /** 선택 상자의 "전체" 항목 값 */
 const ALL = '__all__';
@@ -61,6 +62,8 @@ export function VideosPage() {
   const [highlight, setHighlight] = useState<{ videoId: string; cameraId: string } | null>(null);
   // 지도에서 고른 카메라로 등록 폼을 열 때 그 카메라 id
   const [uploading, setUploading] = useState<{ cameraId?: string } | null>(null);
+  // 정보를 고치는 영상
+  const [editing, setEditing] = useState<VideoView | null>(null);
   const { data: cameras = [] } = useCameras();
   const selectedCamera = cameras.find((c) => c.id === cameraId);
   const serverCameraId = selectedCamera
@@ -134,7 +137,7 @@ export function VideosPage() {
     {
       title: '',
       key: 'action',
-      width: 130,
+      width: 160,
       align: 'right',
       render: (_, v) => (
         <Space size={4}>
@@ -152,6 +155,18 @@ export function VideosPage() {
             >
               재처리
             </Button>
+          )}
+          {v.status !== 'processing' && (
+            <Button
+              size="small"
+              aria-label={`${v.label} 정보 수정`}
+              title="카메라·녹화 시각 수정"
+              icon={<EditOutlined />}
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditing(v);
+              }}
+            />
           )}
           {v.status !== 'processing' && (
             <Popconfirm
@@ -268,9 +283,7 @@ export function VideosPage() {
           </Card>
           <Card
             style={{ flex: 1, minWidth: 0 }}
-            title={
-              selectedCamera ? `${cameraLabel(selectedCamera)} 영상` : '녹화 영상'
-            }
+            title={selectedCamera ? `${cameraLabel(selectedCamera)} 영상` : '녹화 영상'}
             extra={
               <Space>
                 <Select
@@ -339,6 +352,7 @@ export function VideosPage() {
         initialCameraId={uploading?.cameraId}
         onClose={() => setUploading(null)}
       />
+      <VideoEditModal video={editing} onClose={() => setEditing(null)} />
     </>
   );
 }

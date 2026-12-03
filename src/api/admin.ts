@@ -247,9 +247,30 @@ export function useRetryVideo() {
 export function useDeleteVideo() {
   const invalidate = useInvalidateVideos();
   return useMutation({
-    mutationFn: (id: string) =>
-      request<S['DeletedResponse']>('DELETE', `/videos/${idServer(id)}`),
+    mutationFn: (id: string) => request<S['DeletedResponse']>('DELETE', `/videos/${idServer(id)}`),
     onSuccess: invalidate,
+  });
+}
+
+/**
+ * 영상 정보 수정(R10, 관리자): 카메라(서버 camera_id)·녹화 시작 시각. 바뀐 항목만 보낸다.
+ * 서버가 장면 시각·카메라를 함께 옮기고 이 영상 장면이 있던 검색을 낡게 만들어서 동선 추적 쿼리도 다시 받는다.
+ */
+export function useUpdateVideo() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateVideos();
+  return useMutation({
+    mutationFn: (v: { id: string; cameraId?: string; recordedAt?: string }) =>
+      request<S['Video']>('PATCH', `/videos/${idServer(v.id)}`, {
+        body: {
+          camera_id: v.cameraId ? Number(idServer(v.cameraId)) : undefined,
+          recorded_start_at: v.recordedAt,
+        },
+      }),
+    onSuccess: () => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: ['tracking'] });
+    },
   });
 }
 

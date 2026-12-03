@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.2.0",
-    "description": "LEFT(구 ReFind) API 계약 1.2.0. 1.2.0은 영상 삭제(R9)를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
+    "version": "1.3.0",
+    "description": "LEFT(구 ReFind) API 계약 1.3.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
     {
@@ -13020,6 +13020,359 @@
         "x-access-policy": "admin 전용.",
         "x-response-model": "DeletedResponse",
         "description": "관리자 전용. 영상 원본·재생본과 분석 결과(트랙렛·Re-ID 벡터·썸네일)를 즉시 지우며 되돌릴 수 없다. 전역 영상과 사건 영상 모두 대상이다. 판단 기록(decisions)이나 사건 기준 대상(query_tracklet_id)에 쓰인 장면이 있으면 기록 보존을 위해 RESULT_REFERENCED(409, context.reference_count). 분석 중(running)이면 VIDEO_ANALYSIS_IN_PROGRESS(409)이며, 워커 신호가 5분 넘게 끊긴 영상은 지울 수 있다. 대기(queued)·완료·실패 영상은 지울 수 있다. 지난 검색 후보에 들어 있던 장면은 후보에서 빠진다. 감사 기록 VIDEO_DELETE."
+      },
+      "patch": {
+        "tags": [
+          "관리자·녹화 영상"
+        ],
+        "summary": "영상 정보(카메라·녹화 시작 시각) 수정(R10)",
+        "operationId": "update_video",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다."
+          },
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Video"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "오류: MALFORMED_REQUEST",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "MALFORMED_REQUEST"
+            ]
+          },
+          "401": {
+            "description": "오류: UNAUTHENTICATED, SESSION_EXPIRED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNAUTHENTICATED",
+              "SESSION_EXPIRED"
+            ]
+          },
+          "403": {
+            "description": "오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID"
+            ]
+          },
+          "404": {
+            "description": "오류: RESOURCE_NOT_FOUND",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RESOURCE_NOT_FOUND"
+            ]
+          },
+          "409": {
+            "description": "오류: RESULT_REFERENCED, VIDEO_ANALYSIS_IN_PROGRESS, CASE_CAMERA_NOT_ALLOWED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RESULT_REFERENCED",
+              "VIDEO_ANALYSIS_IN_PROGRESS",
+              "CASE_CAMERA_NOT_ALLOWED"
+            ]
+          },
+          "415": {
+            "description": "오류: UNSUPPORTED_MEDIA_TYPE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNSUPPORTED_MEDIA_TYPE"
+            ]
+          },
+          "422": {
+            "description": "오류: VALIDATION_ERROR, CAMERA_NOT_FOUND, INVALID_RECORDED_START_AT",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_ERROR",
+              "CAMERA_NOT_FOUND",
+              "INVALID_RECORDED_START_AT"
+            ]
+          },
+          "429": {
+            "description": "오류: RATE_LIMITED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RATE_LIMITED"
+            ]
+          },
+          "500": {
+            "description": "오류: INTERNAL_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "INTERNAL_ERROR"
+            ]
+          },
+          "503": {
+            "description": "오류: DEPENDENCY_UNAVAILABLE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "DEPENDENCY_UNAVAILABLE"
+            ]
+          }
+        },
+        "x-required-roles": [
+          "admin"
+        ],
+        "x-access-policy": "admin 전용.",
+        "x-response-model": "Camera",
+        "description": "관리자 전용. 업로드 때 잘못 넣은 카메라·녹화 시작 시각을 고친다. 보낸 항목만 바꾸며, 다시 분석하지 않고 분석 결과를 함께 옮긴다. 녹화 시작 시각을 바꾸면 장면(트랙렛) start_at·end_at을 같은 만큼 옮긴다(영상 안 위치·trajectory offset은 그대로). 카메라는 전역 녹화 영상만 바꿀 수 있고 전역 카메라만 고를 수 있다(사건 영상·사건 카메라는 CASE_CAMERA_NOT_ALLOWED 409). 카메라를 바꾸면 장면의 camera_id와 entry/exit 노드를 새 카메라 기준으로 다시 정한다. 판단 기록이나 사건 기준 대상에 쓰인 장면이 있으면 RESULT_REFERENCED(409), 분석 중이면 VIDEO_ANALYSIS_IN_PROGRESS(409, 워커 신호가 5분 넘게 끊긴 영상은 허용). 이 영상 장면이 후보였던 지난 검색은 낡은(stale) 검색이 된다. 영상에는 version이 없어 expected_version을 받지 않는다. 감사 기록 VIDEO_UPDATE.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoUpdateRequest"
+              }
+            }
+          }
+        }
       }
     },
     "/api/videos/{video_id}/tracklets": {
@@ -29530,6 +29883,24 @@
         ],
         "additionalProperties": false,
         "description": "R7. GET /api/videos와 같은 전역 녹화 영상 모집단·접근 범위·lifecycle 기본 필터(사건 전용 영상 제외). 목록의 추가 필터는 적용하지 않는다. total=상태별 합=by_camera total 합. 영상 없는 카메라 생략, camera_id 오름차순. 한 응답은 같은 스냅샷."
+      },
+      "VideoUpdateRequest": {
+        "type": "object",
+        "description": "R10. 보낸 항목만 바꾼다. 카메라는 전역 녹화 영상만.",
+        "properties": {
+          "camera_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "recorded_start_at": {
+            "type": "string",
+            "description": "시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422.",
+            "format": "date-time"
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
       }
     }
   },
@@ -30474,6 +30845,13 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.3.0",
+      "date": "2026-12-03",
+      "changes": [
+        "R10 PATCH /api/videos/{video_id} 추가(관리자, 카메라·녹화 시작 시각 수정, 분석 결과 함께 이동, 판단·기준 대상 참조 시 409)"
+      ]
+    },
     {
       "version": "1.2.0",
       "date": "2026-11-30",
