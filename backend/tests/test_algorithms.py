@@ -89,9 +89,18 @@ def test_route_consistency_lowers_rank_only():
     assert route_consistency(a, path, row(1, 3, 0, 0.7, entry=4)) is False
     assert route_consistency(Anchor(1, T0, "forward"), path, row(1, 3, 0, 0.7)) is None
     assert route_consistency(a, [3], row(1, 3, 0, 0.7, entry=2)) is None  # 같은 카메라
-    out = run([row(1, 3, 150, 0.72, entry=4), row(2, 3, 160, 0.70, entry=2)], exit_node_id=2)
-    assert [s.row.tracklet_id for s in out] == [2, 1]  # 0.72지만 방향이 어긋난 후보가 뒤로
+    out = run([row(1, 3, 150, 0.72, entry=4), row(2, 3, 150, 0.70, entry=2)], exit_node_id=2)
+    assert [s.row.tracklet_id for s in out] == [2, 1]  # 같은 시각이면 0.72지만 방향이 어긋난 후보가 뒤로
     assert out[1].route_consistent is False and "방향이 경로와 다름" in out[1].summary
+
+
+def test_candidates_follow_route_order_not_similarity():
+    # 2(120m)를 지나 3(200m)으로 간다. 유사도가 높은 3의 장면보다 먼저 지나간 2의 장면이 앞에 온다.
+    out = run([row(1, 3, 300, 0.9), row(2, 2, 120, 0.65), row(3, 2, 400, 0.95)])
+    assert [s.row.tracklet_id for s in out] == [2, 1, 3]
+    # 뒤로 검색은 기준 바로 앞 장면부터
+    back = run([row(4, 3, -900, 0.9), row(5, 2, -300, 0.7)], direction="backward")
+    assert [s.row.tracklet_id for s in back] == [5, 4]
 
 
 def test_minutes_text():

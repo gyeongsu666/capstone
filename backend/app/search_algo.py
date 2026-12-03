@@ -8,6 +8,8 @@ C R5 포함 규칙(모든 후보는 사건 유사도 기준 이상):
   / null(경로 정보 없음) → 포함(MANUAL_REVIEW_REQUIRED, ROUTE_UNKNOWN)
 D 경로 일관성: 기준 장면의 이탈 노드·후보의 진입 노드(앞으로) 또는 후보의 이탈 노드·기준 장면의 진입 노드(뒤로)가
   최단 경로 위에 있는지. 어긋나면 순위만 낮춘다(전용 코드 없음, summary에 적음).
+순서: 동선 순서(기준 시각에서 가까운 장면부터). 유사도가 높은 나중 장면을 먼저 확정해
+  중간 카메라를 건너뛰지 않게 한다. 같은 시각이면 점수(유사도 - 감점) 높은 순.
 """
 from dataclasses import dataclass
 from datetime import datetime
@@ -136,5 +138,6 @@ def evaluate(
             - (TIME_REVIEW_PENALTY if feasible is False else 0)
         out.append(Scored(row, feasible, None if min_travel is None else round(min_travel, 1), round(available, 1),
                           consistent, codes, text, score))
-    out.sort(key=lambda s: (-s.score, s.row.tracklet_id))
+    # 앞으로: 기준 뒤 먼저 나타난 장면부터 / 뒤로: 기준 바로 앞 장면부터(available_s가 작은 순)
+    out.sort(key=lambda s: (s.available_time_s, -s.score, s.row.tracklet_id))
     return out
