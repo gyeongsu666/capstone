@@ -1,7 +1,8 @@
 // 동선 추적: 기준 대상 · 검색 조건 · 후보 검색(search_id) · 판단 · 번복 · 동선 · 장면 (openapi.json)
 import { useMemo } from 'react';
+import dayjs from 'dayjs';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getCase } from '@/api/cases';
+import { getCase, getCaseVideos } from '@/api/cases';
 import { isApiError, request } from '@/api/client';
 import { useSettings, useTaskPolling } from '@/api/common';
 import { fetchAll, idServer, PAGE_LIMIT } from '@/api/convert';
@@ -10,15 +11,21 @@ import type { S, ServerCase, ServerDecisionReverseRequest } from '@/api/server';
 import {
   fromServerDecision,
   fromServerSearchRun,
+  cameraLabel,
   fromServerTracklet,
   fromServerTrackletScene,
+  fromServerVideo,
+  fromServerVideoPerson,
+  splitCameraName,
   toQueryView,
   toQueue,
   toRoute,
   type CandidateView,
   type DecisionView,
   type SceneView,
+  type PickableVideoView,
   type TaskView,
+  type TrackPointView,
   type VerdictView,
 } from '@/api/view';
 import { useTrackingStore } from '@/stores/tracking';
@@ -85,8 +92,8 @@ export const getRoute = (caseId: string) =>
 export const getTrackletScene = (trackletId: string) =>
   request<S['TrackletScene']>('GET', `/tracklets/${trackletId}`);
 
-export const getVideoTracklets = (videoId: number) =>
-  fetchAll<S['Tracklet']>(`/videos/${videoId}/tracklets`);
+export const getVideoTracklets = (videoId: string) =>
+  fetchAll<S['Tracklet']>(`/videos/${idServer(videoId)}/tracklets`);
 
 // ---------- 무효화 ----------
 
@@ -424,5 +431,127 @@ export function useRevert(caseId: string) {
         reason: v.reason?.trim() || undefined,
       }),
     onSettled: invalidate,
+  });
+}
+
+// ---------- 영상에서 인물 고르기 ----------
+
+const videoLabel = (camera: string, recordedAt: string, videoId: string) =>
+  `${camera} · ${dayjs(recordedAt).format('MM/DD HH:mm')} · 영상 #${videoId}`;
+
+/**
+ * 인물을 고를 수 있는 영상: 사건 영상 + 후보·동선 장면이 나온 영상 + (관리자) 분석이 끝난 녹화 영상.
+ * 사용자는 전역 영상 목록을 볼 수 없어서(관리자 전용) 장면이 나온 영상으로 고른다.
+ */
+export function usePickableVideos(
+  caseId: string,
+  sceneIds: string[],
+  options: { enabled: boolean; isAdmin: boolean },
+) {
+  const caseVideos = useQuery({
+    queryKey: queryKeys.cases.videos(caseId),
+    queryFn: () => getCaseVideos(caseId),
+    select: (p) => p.items.map(fromServerVideo),
+    enabled: options.enabled,
+  });
+  const globalVideos = useQuery({
+    queryKey: ['tracking', 'pickable-global-videos'] as const,
+    queryFn: () =>
+      request<S['VideoPage']>('GET', '/videos', {
+        query: { scope: 'global', status: 'done', limit: PAGE_LIMIT },
+      }),
+    select: (p) => p.items.map(fromServerVideo),
+    enabled: options.enabled && options.isAdmin,
+  });
+  const sceneVideos = useQueries({
+    queries: (options.enabled ? sceneIds : []).map((id) => ({
+      queryKey: queryKeys.tracking.tracklet(id),
+      queryFn: () => getTrackletScene(id),
+      staleTime: 5 * 60_000,
+    })),
+    combine: (results) => results.map((r) => r.data).filter((d): d is S['TrackletScene'] => !!d),
+  });
+  const loading = caseVideos.isLoading || (options.isAdmin && globalVideos.isLoading);
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    const out: PickableVideoView[] = [];
+    for (const v of caseVideos.data ?? []) {
+      if (v.status !== 'done' || seen.has(v.id)) continue;
+      seen.add(v.id);
+      out.push({
+        id: v.id,
+        label: videoLabel(
+          cameraLabel({ code: v.cameraCode, name: v.cameraName }),
+          v.recordedAt,
+          v.id,
+        ),
+        group: 'case',
+        playbackUrl: v.playbackUrl,
+        recordedAt: v.recordedAt,
+      });
+    }
+    for (const d of sceneVideos) {
+      const id = String(d.media.video_id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({
+        id,
+        label: videoLabel(
+          cameraLabel(splitCameraName(d.tracklet.camera_name)),
+          d.media.recorded_start_at,
+          id,
+        ),
+        group: 'scene',
+        playbackUrl: d.media.playback_url,
+        recordedAt: d.media.recorded_start_at,
+      });
+    }
+    for (const v of globalVideos.data ?? []) {
+      if (seen.has(v.id)) continue;
+      seen.add(v.id);
+      out.push({
+        id: v.id,
+        label: videoLabel(
+          cameraLabel({ code: v.cameraCode, name: v.cameraName }),
+          v.recordedAt,
+          v.id,
+        ),
+        group: 'global',
+        playbackUrl: v.playbackUrl,
+        recordedAt: v.recordedAt,
+      });
+    }
+    return out;
+  }, [caseVideos.data, sceneVideos, globalVideos.data]);
+  return { items, loading };
+}
+
+/** 영상 속 인물(트랙렛) 목록. 시간은 영상 시작 기준 초 */
+export function useVideoPeople(video: PickableVideoView | null) {
+  return useQuery({
+    queryKey: queryKeys.tracking.videoPeople(video?.id ?? ''),
+    queryFn: () => getVideoTracklets(video!.id),
+    enabled: !!video,
+    select: (list) => list.map((t) => fromServerVideoPerson(t, video!.recordedAt)),
+    staleTime: 60_000,
+  });
+}
+
+/** 인물마다 프레임별 박스(0~1). 받은 것만 들어 있다 */
+export function usePeopleTracks(ids: string[]): Record<string, TrackPointView[]> {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: queryKeys.tracking.tracklet(id),
+      queryFn: () => getTrackletScene(id),
+      staleTime: 5 * 60_000,
+    })),
+    combine: (results) => {
+      const out: Record<string, TrackPointView[]> = {};
+      results.forEach((r, i) => {
+        if (r.data)
+          out[ids[i]] = [...fromServerTrackletScene(r.data).track].sort((a, b) => a.t - b.t);
+      });
+      return out;
+    },
   });
 }

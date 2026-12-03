@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 // 백엔드 openapi.json 모양 → 화면용 타입. 서버 모양이 바뀌면 이 파일만 고친다.
 import {
   areaView,
@@ -39,6 +40,7 @@ import type {
   TrackPointView,
   UserView,
   VideoStatsView,
+  VideoPersonView,
   VideoView,
   WatchView,
   DangerZoneView,
@@ -618,7 +620,20 @@ export const fromServerVideo = (v: S['Video']): VideoView => ({
   uploadedAt: v.created_at,
   trackletCount: v.tracklet_count,
   warnings: v.warnings.map((w) => w.message),
+  playbackUrl: v.playback_url,
 });
+
+/** 영상 속 인물(트랙렛) → 영상 시작 기준 초 */
+export const fromServerVideoPerson = (t: S['Tracklet'], recordedAt: string): VideoPersonView => {
+  const base = dayjs(recordedAt).valueOf();
+  return {
+    id: t.tracklet_id,
+    startSec: (dayjs(t.start_at).valueOf() - base) / 1000,
+    endSec: (dayjs(t.end_at).valueOf() - base) / 1000,
+    startAt: t.start_at,
+    thumbnailUrl: t.thumbnail_url,
+  };
+};
 
 const toCameraStats = (c: VideoStatusCounts): CameraVideoStats => ({
   total: c.queued + c.running + c.done + c.failed,

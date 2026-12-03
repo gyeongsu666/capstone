@@ -20,6 +20,8 @@ export const queryKeys = {
     route: (caseId: string) => ['tracking', caseId, 'route'] as const,
     decisions: (caseId: string) => ['tracking', caseId, 'decisions'] as const,
     tracklet: (trackletId: string) => ['tracking', 'tracklet', trackletId] as const,
+    /** 영상 속 인물(트랙렛) 목록 */
+    videoPeople: (videoId: string) => ['tracking', 'video-people', videoId] as const,
     caseScene: (caseId: string, sceneId: string) =>
       ['tracking', caseId, 'case-scene', sceneId] as const,
   },

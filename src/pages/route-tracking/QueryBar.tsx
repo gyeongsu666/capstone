@@ -6,6 +6,7 @@ import {
   PercentageOutlined,
   ReloadOutlined,
   SwapOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import { isApiError } from '@/api/client';
 import { useRunSearch, useUpdateThreshold } from '@/api/tracking';
@@ -34,6 +35,8 @@ interface QueryBarProps {
   /** 진행 중인 특징 추출 */
   embedTask?: TaskView;
   onUpload: () => void;
+  /** 영상에서 인물 고르기 창 열기 */
+  onPickFromVideo: () => void;
   /** 다시 검색할 때 기준이 되는 마지막 확정 판단(없으면 최초 목격 기준) */
   anchorDecisionId: string | null;
 }
@@ -46,6 +49,7 @@ export function QueryBar({
   searchTask,
   embedTask,
   onUpload,
+  onPickFromVideo,
   anchorDecisionId,
 }: QueryBarProps) {
   const { message } = App.useApp();
@@ -53,6 +57,7 @@ export function QueryBar({
   const runSearch = useRunSearch(caseId);
   const [draft, setDraft] = useState(query.threshold);
   const [thresholdOpen, setThresholdOpen] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const searching = !!searchTask;
   const hasReady = query.status === 'ready';
   const thresholdDefault = query.thresholdDefault;
@@ -100,13 +105,34 @@ export function QueryBar({
         <Tooltip
           title={query.locked ? '확정한 장면이 있어 기준 대상을 바꿀 수 없어요.' : undefined}
         >
-          <Button icon={<SwapOutlined />} block disabled={query.locked} onClick={onUpload}>
-            {query.imageUrl ? '사진 바꾸기' : '사진 올리기'}
-          </Button>
+          <Space direction="vertical" style={{ width: '100%' }} size={6}>
+            <Button
+              icon={<SwapOutlined />}
+              block
+              disabled={query.locked}
+              onClick={() => {
+                setPhotoOpen(false);
+                onUpload();
+              }}
+            >
+              {query.imageUrl ? '사진 바꾸기' : '사진 올리기'}
+            </Button>
+            <Button
+              icon={<UserOutlined />}
+              block
+              disabled={query.locked}
+              onClick={() => {
+                setPhotoOpen(false);
+                onPickFromVideo();
+              }}
+            >
+              영상에서 사람 고르기
+            </Button>
+          </Space>
         </Tooltip>
       )}
       <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 6 }}>
-        사진을 올리면 특징을 뽑은 뒤 자동으로 검색해요.
+        사진을 올리면 특징을 뽑은 뒤, 영상에서 고르면 바로 검색해요.
       </div>
     </div>
   );
@@ -165,7 +191,14 @@ export function QueryBar({
         flex: 'none',
       }}
     >
-      <Popover content={photos} title="기준 사진" trigger="click" placement="bottomLeft">
+      <Popover
+        content={photos}
+        title="기준 사진"
+        trigger="click"
+        placement="bottomLeft"
+        open={photoOpen}
+        onOpenChange={setPhotoOpen}
+      >
         <span style={chipStyle} role="button" tabIndex={0}>
           <CameraOutlined />
           기준 사진

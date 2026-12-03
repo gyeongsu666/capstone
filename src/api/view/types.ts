@@ -419,6 +419,27 @@ export interface VideoView {
   uploadedAt: string;
   trackletCount: number;
   warnings: string[];
+  /** 재생본 주소. 분석이 끝나기 전에는 null */
+  playbackUrl: string | null;
+}
+
+/** 인물 고르기 창에서 고를 수 있는 영상 */
+export interface PickableVideoView {
+  id: string;
+  /** 예: "C4 정문 · 11/20 15:02 · 영상 #3" */
+  label: string;
+  group: 'case' | 'scene' | 'global';
+  playbackUrl: string | null;
+  recordedAt: string;
+}
+
+/** 영상 속 인물 한 명(트랙렛). 시간은 영상 시작 기준 초 */
+export interface VideoPersonView {
+  id: string;
+  startSec: number;
+  endSec: number;
+  startAt: string;
+  thumbnailUrl: string;
 }
 
 /** 카메라별 영상 상태 수 */

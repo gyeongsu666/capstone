@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, App, Button, Card, Progress, Segmented, Spin, Tabs } from 'antd';
-import { AimOutlined, CameraOutlined, SearchOutlined } from '@ant-design/icons';
+import { AimOutlined, CameraOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons';
 import { useCaseView } from '@/api/cases';
 import { queryKeys } from '@/api/queryKeys';
 import { isApiError } from '@/api/client';
@@ -35,6 +35,7 @@ import { DecisionLog } from '@/components/DecisionLog';
 import { EmptyState } from '@/components/EmptyState';
 import { CaseManageMenu } from '@/pages/cases/manage/CaseManageMenu';
 import { CandidateQueue } from '@/pages/route-tracking/CandidateQueue';
+import { PersonPickerModal } from '@/pages/route-tracking/PersonPickerModal';
 import { QueryBar } from '@/pages/route-tracking/QueryBar';
 import { SearchProgress } from '@/pages/route-tracking/SearchProgress';
 import { TimelineTab } from '@/pages/route-tracking/TimelineTab';
@@ -290,6 +291,18 @@ export function RouteTrackingPage() {
 
   const openUpload = () => fileInput.current?.click();
 
+  // 영상에서 인물 고르기: 후보·확정 동선 장면이 나온 영상을 고를 수 있게 장면 id를 넘긴다
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerSceneIds = useMemo(
+    () => [
+      ...new Set([
+        ...(route?.scenes.map((x) => x.scene.id) ?? []),
+        ...(queue?.items.slice(0, 10).map((c) => c.scene.id) ?? []),
+      ]),
+    ],
+    [route, queue],
+  );
+
   // ---------- 가운데(확인 영역 자리) ----------
 
   const centerContent = (compact: boolean): ReactNode => {
@@ -303,12 +316,20 @@ export function RouteTrackingPage() {
     if (query.status === 'not_set') {
       return (
         <Center>
-          <EmptyState
-            icon={<CameraOutlined />}
-            message="기준 사진을 올리면 후보 검색을 시작해요"
-            actionLabel={readOnly ? undefined : '사진 올리기'}
-            onAction={openUpload}
-          />
+          <div style={{ textAlign: 'center' }}>
+            <EmptyState
+              icon={<CameraOutlined />}
+              message="기준 사진을 올리거나 영상에서 사람을 고르면 후보 검색을 시작해요"
+              actionLabel={readOnly ? undefined : '사진 올리기'}
+              onAction={openUpload}
+              style={{ paddingBottom: 12 }}
+            />
+            {!readOnly && (
+              <Button icon={<UserOutlined />} onClick={() => setPickerOpen(true)}>
+                영상에서 사람 고르기
+              </Button>
+            )}
+          </div>
         </Center>
       );
     }
@@ -477,7 +498,18 @@ export function RouteTrackingPage() {
           searchTask={searching ? (searchTask ?? undefined) : undefined}
           embedTask={embedTask}
           onUpload={openUpload}
+          onPickFromVideo={() => setPickerOpen(true)}
           anchorDecisionId={anchorDecisionId}
+        />
+      )}
+      {query && !readOnly && (
+        <PersonPickerModal
+          caseId={caseId}
+          open={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          sceneIds={pickerSceneIds}
+          locked={query.locked}
+          hasQuery={query.status !== 'not_set'}
         />
       )}
       <input
