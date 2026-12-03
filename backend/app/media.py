@@ -19,7 +19,8 @@ from app.errors import ApiError
 
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
 VIDEO_FORMATS = {"mov,mp4,m4a,3gp,3g2,mj2", "avi", "matroska,webm"}
-IMAGE_FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+# MPO는 아이폰 등이 찍는 여러 장 묶음 JPEG. 첫 장이 일반 JPEG라 그대로 .jpg로 받는다.
+IMAGE_FORMATS = {"JPEG": ".jpg", "MPO": ".jpg", "PNG": ".png", "WEBP": ".webp"}
 CHUNK = 1024 * 1024
 
 

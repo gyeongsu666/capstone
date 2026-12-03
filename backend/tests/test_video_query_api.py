@@ -274,7 +274,7 @@ def _png(w=64, h=128):
 
 
 @pytest.mark.db
-def test_query_photo_flow(setup, as_user, sent_tasks):
+def test_query_photo_flow(setup, as_user, sent_tasks, tmp_path):
     admin, cam = setup
     user = as_user("user1")
     case = user.post("/api/cases", {"title": "t", "person_type": "child", "person_name": "김민준",
@@ -283,6 +283,14 @@ def test_query_photo_flow(setup, as_user, sent_tasks):
     bad = user.post(f"/api/cases/{cid}/query/photo", files={"photo": ("x.png", io.BytesIO(b"not-image"), "image/png")},
                     data={"expected_query_version": str(v)})
     assert bad.status_code == 422 and bad.json()["error"]["code"] == "INVALID_IMAGE"
+    from PIL import Image
+
+    from app.media import check_image
+
+    mpo = tmp_path / "iphone.jpg"
+    frame = Image.new("RGB", (64, 128), (10, 20, 30))
+    frame.save(mpo, "MPO", save_all=True, append_images=[frame])
+    assert check_image(mpo) == (".jpg", 64, 128)  # 아이폰 MPO도 JPEG로 받는다
     ok = user.post(f"/api/cases/{cid}/query/photo", files={"photo": ("x.png", io.BytesIO(_png()), "image/png")},
                    data={"expected_query_version": str(v)})
     assert ok.status_code == 202, ok.text
