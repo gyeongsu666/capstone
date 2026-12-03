@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app import schemas_gen as S
@@ -23,7 +23,18 @@ from app.db import get_db
 from app.errors import ApiError
 from app.geo import point_ewkt
 from app.media import VIDEO_EXTS, abs_path, file_response, probe_video, remove_quietly, store_upload
-from app.models import Camera, Case, Decision, Node, RetentionPolicy, SystemSettings, Tracklet, Video
+from app.models import (
+    Camera,
+    Case,
+    Decision,
+    Node,
+    RetentionPolicy,
+    SearchCandidate,
+    SearchRun,
+    SystemSettings,
+    Tracklet,
+    Video,
+)
 from app.queue import new_task, publish
 from app.serializers import dump
 from app.video_view import (
@@ -297,6 +308,84 @@ def stream_video(video_id: int, auth: AuthContext = Depends(require_user), db: S
 STALE_RUNNING = timedelta(minutes=5)
 
 
+def _ensure_not_analyzing(video: Video, action: str) -> None:
+    if video.status == "running" and utcnow() - (video.heartbeat_at or video.updated_at) < STALE_RUNNING:
+        raise ApiError(409, "VIDEO_ANALYSIS_IN_PROGRESS", f"분석 중인 영상은 {action} 수 없어요. 분석이 끝난 뒤 다시 해 주세요.")
+
+
+def _ensure_results_unreferenced(db: Session, video: Video, action: str) -> None:
+    """판단 기록·사건 기준 대상에 쓰인 장면이 있으면 기록 보존을 위해 거절한다."""
+    tracklet_ids = select(Tracklet.id).where(Tracklet.video_id == video.id)
+    decisions = db.scalar(select(func.count()).select_from(Decision).where(Decision.tracklet_id.in_(tracklet_ids)))
+    if decisions:
+        raise ApiError(409, "RESULT_REFERENCED", f"판단 기록이 있는 장면이 있어 {action} 수 없어요.", context={"reference_count": decisions})
+    queries = db.scalar(select(func.count()).select_from(Case).where(Case.query_tracklet_id.in_(tracklet_ids)))
+    if queries:
+        raise ApiError(409, "RESULT_REFERENCED", f"사건의 기준 대상으로 쓰는 장면이 있어 {action} 수 없어요.", context={"reference_count": queries})
+
+
+@router.patch("/api/videos/{video_id}", response_model=S.Video, tags=["관리자·녹화 영상"], summary="영상 정보(카메라·녹화 시작 시각) 수정")
+def update_video(video_id: int, body: S.VideoUpdateRequest, request: Request,
+                 auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    """R10: 잘못 입력한 카메라·녹화 시작 시각을 고친다. 다시 분석하지 않고 분석 결과를 함께 옮긴다.
+
+    - 녹화 시작 시각: 장면(트랙렛) 시각을 같은 만큼 옮긴다(영상 안 위치·박스는 그대로).
+    - 카메라: 전역 카메라만. 장면의 카메라와 들어온·나간 방향 노드를 새 카메라 기준으로 다시 정한다.
+    판단 기록·기준 대상에 쓰인 장면이 있으면 거절하고, 이 영상 장면이 들어 있던 지난 검색은 낡은 검색이 된다.
+    """
+    data = body.model_dump(exclude_unset=True)
+    if not data:
+        raise ApiError(422, "VALIDATION_ERROR", "바꿀 항목이 없어요.")
+    video = db.scalar(select(Video).where(Video.id == video_id).with_for_update())
+    if video is None:
+        raise ApiError(404, "RESOURCE_NOT_FOUND", "영상을 찾을 수 없어요.")
+    _ensure_not_analyzing(video, "고칠")
+    new_camera = data.get("camera_id")
+    new_start = data.get("recorded_start_at")
+    camera = None
+    if new_camera is not None and new_camera != video.camera_id:
+        if video.case_id is not None:
+            raise ApiError(409, "CASE_CAMERA_NOT_ALLOWED", "사건 영상은 카메라를 바꿀 수 없어요.")
+        node = db.get(Node, new_camera)
+        camera = db.get(Camera, new_camera)
+        if node is None or node.kind != "camera" or camera is None:
+            raise ApiError(422, "CAMERA_NOT_FOUND", "카메라를 찾을 수 없어요.", fields=[{"field": "camera_id", "code": "unknown", "message": "없는 카메라"}])
+        if node.scope != "global":
+            raise ApiError(409, "CASE_CAMERA_NOT_ALLOWED", "사건 전용 카메라로는 옮길 수 없어요.")
+    if new_start is not None:
+        _check_recorded_start(new_start)
+    shift = new_start - video.recorded_start_at if new_start is not None else timedelta(0)
+    if camera is None and not shift:
+        return load_video_out(db, video.id)
+    _ensure_results_unreferenced(db, video, "고칠")
+
+    changed = []
+    if shift:
+        db.execute(update(Tracklet).where(Tracklet.video_id == video.id)
+                   .values(start_at=Tracklet.start_at + shift, end_at=Tracklet.end_at + shift))
+        video.recorded_start_at = new_start
+        changed.append("recorded_start_at")
+    if camera is not None:
+        from app.analysis import entry_exit_nodes
+
+        db.flush()  # 위의 시각 변경을 먼저 반영(아래에서 영상 객체를 다시 읽는다)
+        # (video_id, camera_id) 외래 키는 문장 끝에 검사하므로 영상과 장면을 한 문장에서 함께 바꾼다
+        db.execute(text("WITH v AS (UPDATE videos SET camera_id = :cam WHERE id = :vid) "
+                        "UPDATE tracklets SET camera_id = :cam WHERE video_id = :vid"), {"cam": camera.node_id, "vid": video.id})
+        db.expire(video)
+        for t in db.scalars(select(Tracklet).where(Tracklet.video_id == video_id)).all():
+            t.entry_node_id, t.exit_node_id = entry_exit_nodes(t.trajectory, camera.edge_node_map or {},
+                                                                video.width_px or 1, video.height_px or 1)
+        changed.append("camera_id")
+    # 이 영상 장면이 후보였던 검색은 시각·위치가 달라졌으니 낡은 검색으로 만든다
+    runs = select(SearchCandidate.search_id).join(Tracklet, Tracklet.id == SearchCandidate.tracklet_id).where(Tracklet.video_id == video_id)
+    db.execute(update(SearchRun).where(SearchRun.id.in_(runs), SearchRun.invalidated_at.is_(None)).values(invalidated_at=utcnow()))
+    video.updated_at = utcnow()
+    record_audit(db, request, auth.user, "VIDEO_UPDATE", "video", video_id, case_id=video.case_id, changed_fields=changed)
+    db.commit()
+    return load_video_out(db, video_id)
+
+
 @router.delete("/api/videos/{video_id}", response_model=S.DeletedResponse, tags=["관리자·녹화 영상"], summary="영상·분석 결과 삭제")
 def delete_video(video_id: int, request: Request, auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
     """R9: 영상과 분석 결과(트랙렛·벡터·썸네일·재생본)를 지운다. 되돌릴 수 없다.
@@ -307,15 +396,8 @@ def delete_video(video_id: int, request: Request, auth: AuthContext = Depends(re
     video = db.scalar(select(Video).where(Video.id == video_id).with_for_update())
     if video is None:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "영상을 찾을 수 없어요.")
-    if video.status == "running" and utcnow() - (video.heartbeat_at or video.updated_at) < STALE_RUNNING:
-        raise ApiError(409, "VIDEO_ANALYSIS_IN_PROGRESS", "분석 중인 영상은 삭제할 수 없어요. 분석이 끝난 뒤 지워 주세요.")
-    tracklet_ids = select(Tracklet.id).where(Tracklet.video_id == video.id)
-    decisions = db.scalar(select(func.count()).select_from(Decision).where(Decision.tracklet_id.in_(tracklet_ids)))
-    if decisions:
-        raise ApiError(409, "RESULT_REFERENCED", "판단 기록이 있는 장면이 있어 삭제할 수 없어요.", context={"reference_count": decisions})
-    queries = db.scalar(select(func.count()).select_from(Case).where(Case.query_tracklet_id.in_(tracklet_ids)))
-    if queries:
-        raise ApiError(409, "RESULT_REFERENCED", "사건의 기준 대상으로 쓰는 장면이 있어 삭제할 수 없어요.", context={"reference_count": queries})
+    _ensure_not_analyzing(video, "삭제할")
+    _ensure_results_unreferenced(db, video, "삭제할")
     case_id = video.case_id
     db.execute(delete(Tracklet).where(Tracklet.video_id == video.id))  # 벡터·검색 후보는 ON DELETE CASCADE
     db.delete(video)  # 분석 작업(tasks)도 함께 지워진다. 대기 중인 워커는 영상이 없으면 그냥 끝난다

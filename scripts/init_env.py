@@ -16,7 +16,11 @@ DEFAULTS = {
     "POSTGRES_PORT": lambda: "5432",
     "API_BIND": lambda: "127.0.0.1",
     "API_PORT": lambda: "8000",
-    "ALLOWED_ORIGINS": lambda: "http://localhost:5173",
+    "ALLOWED_ORIGINS": lambda: "http://localhost:5173,http://localhost:18080",
+    # 프론트 화면(web) 포트. 카카오 JavaScript 키는 직접 적는다(KAKAO_MAP_KEY=...)
+    "WEB_BIND": lambda: "127.0.0.1",
+    "WEB_PORT": lambda: "18080",
+    "KAKAO_MAP_KEY": lambda: "",
     "COOKIE_SECURE": lambda: "false",
     "MEDIA_ROOT_HOST": lambda: "./data/media",
     "WALK_ROUTE_PROVIDER": lambda: "tmap",

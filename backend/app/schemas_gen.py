@@ -895,6 +895,21 @@ class VideoAccepted(BaseModel):
     warnings: list[Warning]
 
 
+class VideoUpdateRequest(BaseModel):
+    """R10. 보낸 항목만 바꾼다. 카메라는 전역 녹화 영상만."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    camera_id: Annotated[int, Field(ge=1, le=2147483647)] = None
+    recorded_start_at: Annotated[
+        AwareDatetime,
+        Field(
+            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
+        ),
+    ] = None
+
+
 class VideoRetryRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",

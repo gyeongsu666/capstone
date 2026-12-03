@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # LEFT 백엔드 운영 도우미. 저장소 루트에서 실행한다.
 #   scripts/left.sh init                     .env 만들기(비밀값 자동 생성), 미디어 폴더 준비
+#   scripts/left.sh deploy                   프론트 받기 → 전체 빌드·실행 → DB 최신화 → 상태 확인(git pull 뒤에)
+#   scripts/left.sh frontend                 frontend 브랜치 최신본을 ./frontend에 받기
 #   scripts/left.sh up [서비스...]            빌드 후 실행(기본: 전체)
 #   scripts/left.sh down                     중지(데이터는 남는다)
 #   scripts/left.sh migrate                  DB 스키마를 최신으로
@@ -17,6 +19,18 @@ cd "$(dirname "$0")/.."
 compose() { docker compose "$@"; }
 api_exec() { compose exec -T api "$@"; }
 
+# 프론트 소스: 같은 저장소의 frontend 브랜치를 ./frontend 작업 폴더(git worktree)로 둔다
+fetch_frontend() {
+  git fetch -q origin frontend
+  if [[ -e frontend/.git ]]; then
+    git -C frontend checkout -q --detach origin/frontend
+  else
+    git worktree prune
+    git worktree add -q --detach frontend origin/frontend
+  fi
+  echo "frontend: $(git -C frontend log -1 --format='%h %s')"
+}
+
 cmd="${1:-help}"
 shift || true
 case "$cmd" in
@@ -26,8 +40,24 @@ case "$cmd" in
     echo "모델 가중치·영상(Git LFS)이 없으면: git lfs pull --include='모델벤치/*.pt,모델벤치/models/**'"
     ;;
   up)
+    [[ -e frontend/.git ]] || fetch_frontend
     compose up --build -d --wait "$@"
     compose ps
+    ;;
+  frontend)
+    fetch_frontend
+    ;;
+  deploy)
+    echo "backend: $(git log -1 --format='%h %s')"
+    fetch_frontend
+    compose up --build -d --wait --remove-orphans
+    api_exec alembic upgrade head
+    compose ps
+    port="$(grep -E '^WEB_PORT=' .env 2>/dev/null | cut -d= -f2)"
+    curl -fsS -o /dev/null -w "web: %{http_code}
+" "http://127.0.0.1:${port:-18080}/"
+    curl -fsS "http://127.0.0.1:${port:-18080}/api/health" && echo
+    api_exec python -m app.cli check-workers
     ;;
   down)
     compose down
@@ -60,6 +90,6 @@ case "$cmd" in
     compose exec db psql -U capstone -d capstone
     ;;
   *)
-    sed -n '2,15p' "$0"
+    sed -n '2,17p' "$0"
     ;;
 esac

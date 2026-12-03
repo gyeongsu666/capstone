@@ -158,6 +158,60 @@ def test_delete_video_removes_results_and_files(setup, as_user):
 
 
 @pytest.mark.db
+def test_update_video_moves_results(setup, as_user):
+    from app.db import session_scope
+    from app.models import Case, SearchCandidate, SearchRun, Tracklet, Video
+
+    admin, cam = setup
+    cam2 = admin.post("/api/cameras", {"kind": "camera", "name": "C2 후문", "location": PT(126.001, 34.0), "direction_deg": 0,
+                                       "field_of_view_deg": 70}).json()["camera"]["camera_id"]
+    vid = upload(admin, cam).json()["video_id"]
+    tid = make_done_video_with_tracklet(vid)
+    user = as_user("user1")
+    assert user.patch(f"/api/videos/{vid}", {"recorded_start_at": "2026-11-20T10:00:00+09:00"}).status_code == 403
+    assert admin.patch(f"/api/videos/{vid}", {}).status_code == 422
+    assert admin.patch(f"/api/videos/{vid}", {"camera_id": 999999}).json()["error"]["code"] == "CAMERA_NOT_FOUND"
+
+    # 이 영상 장면이 후보였던 검색은 고친 뒤 낡은 검색이 된다
+    case = user.post("/api/cases", {"title": "t", "person_type": "child", "person_name": "김민준",
+                                    "last_seen_at": "2026-11-20T08:00:00+09:00", "last_seen_location": PT(126.0, 34.0)}).json()
+    with session_scope() as db:
+        c = db.get(Case, int(case["case_id"]))
+        run = SearchRun(case_id=c.id, query_version=1, conditions_version=1, case_version=c.version,
+                        similarity_threshold=0.6, created_by=c.owner_id, status="done")
+        db.add(run)
+        db.flush()
+        db.add(SearchCandidate(search_id=run.id, tracklet_id=tid, rank=1, similarity=0.9, clip_start_s=5, clip_end_s=19))
+        run_id = run.id
+
+    res = admin.patch(f"/api/videos/{vid}", {"recorded_start_at": "2026-11-20T10:00:00+09:00", "camera_id": cam2})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["camera_id"] == cam2 and body["camera_name"] == "C2 후문"
+    assert datetime.fromisoformat(body["recorded_start_at"]) == datetime.fromisoformat("2026-11-20T10:00:00+09:00")
+    with session_scope() as db:
+        t = db.get(Tracklet, tid)
+        assert t.camera_id == cam2
+        assert t.start_at == datetime.fromisoformat("2026-11-20T10:00:10+09:00")  # 영상 안 10초 위치는 그대로
+        assert t.end_at == datetime.fromisoformat("2026-11-20T10:00:14+09:00")
+        assert db.get(SearchRun, run_id).invalidated_at is not None
+    scene = admin.get(f"/api/tracklets/{tid}").json()
+    assert scene["media"]["clip_start_s"] == 5.0 and scene["trajectory"][0]["offset_s"] == 10.0
+
+    # 같은 값이면 그대로, 기준 대상으로 쓰는 장면이 있으면 거절
+    assert admin.patch(f"/api/videos/{vid}", {"camera_id": cam2}).status_code == 200
+    q = user.post(f"/api/cases/{case['case_id']}/query/tracklet", {"tracklet_id": str(tid), "expected_query_version": 1})
+    assert q.status_code == 200, q.text
+    ref = admin.patch(f"/api/videos/{vid}", {"recorded_start_at": START})
+    assert ref.status_code == 409 and ref.json()["error"]["code"] == "RESULT_REFERENCED"
+    with session_scope() as db:
+        db.get(Case, int(case["case_id"])).query_tracklet_id = None
+        v = db.get(Video, vid)
+        v.status, v.heartbeat_at = "running", datetime.now(timezone.utc)
+    assert admin.patch(f"/api/videos/{vid}", {"recorded_start_at": START}).json()["error"]["code"] == "VIDEO_ANALYSIS_IN_PROGRESS"
+
+
+@pytest.mark.db
 def test_tracklets_scene_thumbnail_and_stream(setup, as_user):
     from app.db import session_scope
     from app.media import abs_path

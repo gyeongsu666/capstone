@@ -1,5 +1,6 @@
-# LEFT 백엔드 전체 구성: db, redis, api, worker-cpu, worker-gpu, watch
-# 처음 실행: scripts/left.sh init → scripts/left.sh up → scripts/left.sh migrate → scripts/left.sh create-admin <아이디> <이름>
+# LEFT 전체 구성: db, redis, api, worker-cpu, worker-gpu, watch, web(프론트 화면 + /api 프록시)
+# 처음 실행: scripts/left.sh init → scripts/left.sh deploy → scripts/left.sh create-admin <아이디> <이름>
+# 고친 뒤 다시 올릴 때: git pull → scripts/left.sh deploy
 name: left
 
 x-backend-env: &backend-env
@@ -8,7 +9,7 @@ x-backend-env: &backend-env
   MEDIA_ROOT: /data/media
   MODEL_ROOT: /app/모델벤치
   SESSION_SECRET: ${SESSION_SECRET:?scripts/left.sh init을 먼저 실행하세요}
-  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:18080}
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
   WALK_ROUTE_PROVIDER: ${WALK_ROUTE_PROVIDER:-tmap}
   TMAP_APP_KEY: ${TMAP_APP_KEY:-}
@@ -135,6 +136,20 @@ services:
     command: ["python", "-m", "app.watch_worker"]
     gpus: all
     shm_size: 1gb
+    restart: unless-stopped
+
+  # 프론트 화면(nginx). frontend 브랜치를 ./frontend에 받아 빌드한다(scripts/left.sh frontend)
+  web:
+    build:
+      context: ${FRONTEND_DIR:-./frontend}
+      args:
+        # 카카오 JavaScript 키. 카카오 개발자 사이트에 접속 주소(예: http://localhost:18080)를 등록해야 지도가 뜬다
+        VITE_KAKAO_MAP_KEY: ${KAKAO_MAP_KEY:-}
+    ports:
+      # 기본은 서버 안에서만(SSH 터널로 접속). Tailscale로 열 때 WEB_BIND를 바꾸고 ALLOWED_ORIGINS에 그 주소를 더한다
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-18080}:80"
+    depends_on:
+      - api
     restart: unless-stopped
 
 volumes:
