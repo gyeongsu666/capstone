@@ -5,10 +5,16 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { request } from '@/api/client';
+import { isApiError, request } from '@/api/client';
 import { fetchAll, idServer, PAGE_LIMIT, pointServer } from '@/api/convert';
 import { queryKeys } from '@/api/queryKeys';
-import type { S, ServerCase, ServerCaseCreateRequest, ServerCasePage } from '@/api/server';
+import type {
+  S,
+  ServerCase,
+  ServerCaseCreateRequest,
+  ServerCasePage,
+  ServerCasePatch,
+} from '@/api/server';
 import {
   fromServerCase,
   fromServerVideo,
@@ -30,6 +36,9 @@ export const getCase = (caseId: string) => request<ServerCase>('GET', `/cases/${
 
 export const createCase = (body: ServerCaseCreateRequest) =>
   request<ServerCase>('POST', '/cases', { body });
+
+export const updateCase = (caseId: string, body: ServerCasePatch) =>
+  request<ServerCase>('PATCH', `/cases/${idServer(caseId)}`, { body });
 
 export const closeCase = (caseId: string, body: S['CaseCloseRequest']) =>
   request<ServerCase>('POST', `/cases/${idServer(caseId)}/close`, { body });
@@ -160,6 +169,48 @@ export function useCreateCase() {
     onSuccess: ({ caseData }) => {
       qc.invalidateQueries({ queryKey: queryKeys.cases.all });
       qc.setQueryData(queryKeys.cases.detail(String(caseData.case_id)), caseData);
+    },
+  });
+}
+
+/** 사건 정보 고칠 값. 바뀐 항목만 넣는다(목격 시각·위치를 바꾸면 기존 검색이 낡는다). */
+export interface CaseUpdateInput {
+  title?: string;
+  personName?: string;
+  age?: number | null;
+  personType?: WalkSpeedPresetView;
+  description?: string;
+  missingAt?: string;
+  location?: LatLngView;
+  placeName?: string | null;
+  version: number;
+}
+
+export function useUpdateCase(caseId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: CaseUpdateInput) =>
+      updateCase(caseId, {
+        title: v.title,
+        person_name: v.personName,
+        person_age: v.age,
+        person_type: v.personType,
+        appearance: v.description,
+        last_seen_at: v.missingAt,
+        last_seen_location: v.location ? pointServer(v.location) : undefined,
+        last_seen_place_name: v.placeName,
+        expected_version: v.version,
+      }),
+    onSuccess: (c) => {
+      qc.setQueryData(queryKeys.cases.detail(caseId), c);
+      qc.invalidateQueries({ queryKey: queryKeys.cases.all });
+      // 목격 기준이 바뀌면 검색이 낡고 지도 범위도 달라진다
+      qc.invalidateQueries({ queryKey: ['tracking', caseId] });
+    },
+    // 버전 충돌: 최신 값을 다시 받는다(사용자가 다시 저장한다)
+    onError: (e) => {
+      if (isApiError(e, 'VERSION_CONFLICT'))
+        void qc.invalidateQueries({ queryKey: queryKeys.cases.all });
     },
   });
 }

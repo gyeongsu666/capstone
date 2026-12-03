@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert, Button, Card, Input, Table, Tabs, Tag, Tooltip, type TableProps } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useCaseList } from '@/api/cases';
 import { isApiError } from '@/api/client';
 import type { CaseView } from '@/api/view';
@@ -9,6 +9,7 @@ import { TableFrame } from '@/app/layout/frames';
 import { PageHeader } from '@/app/layout/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
 import { CaseCreateDrawer } from '@/pages/cases/CaseCreateDrawer';
+import { CaseEditModal } from '@/pages/cases/manage/CaseEditModal';
 import { useIsAdmin } from '@/stores/auth';
 import { statusColor } from '@/theme';
 import { closeReasonLabel, formatDateTime, formatElapsedSince } from '@/utils/format';
@@ -32,6 +33,7 @@ export function CaseListPage() {
   const [closed, setClosed] = useState(false);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<CaseView | null>(null);
   const q = useDebounced(search.trim());
 
   const {
@@ -146,6 +148,30 @@ export function CaseListPage() {
         );
       },
     },
+    // 종료된 사건은 읽기 전용(서버도 CASE_CLOSED로 막는다)
+    ...(closed
+      ? []
+      : [
+          {
+            title: '',
+            key: 'actions',
+            width: 56,
+            render: (_: unknown, c: CaseView) => (
+              <Tooltip title="사건 정보 수정">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<EditOutlined />}
+                  aria-label="사건 정보 수정"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditing(c);
+                  }}
+                />
+              </Tooltip>
+            ),
+          },
+        ]),
   ];
 
   // 전체 개수는 서버가 주지 않는다(cursor 목록). 지금까지 받은 수만 쓴다.
@@ -235,6 +261,7 @@ export function CaseListPage() {
         </Card>
       </TableFrame>
       <CaseCreateDrawer open={creating} onClose={() => setCreating(false)} />
+      {editing && <CaseEditModal caseData={editing} open onClose={() => setEditing(null)} />}
     </>
   );
 }
