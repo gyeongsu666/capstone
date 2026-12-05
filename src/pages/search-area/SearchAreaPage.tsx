@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, App, Badge, Button, Card, List, Spin, Tag, type BadgeProps } from 'antd';
 import { NodeIndexOutlined, ReloadOutlined, WarningFilled } from '@ant-design/icons';
@@ -12,6 +12,7 @@ import {
   useDecideAlert,
   usePastAlerts,
   useSearchArea,
+  useSearchAreasAt,
   useSetWatch,
   useWatch,
 } from '@/api/search';
@@ -23,6 +24,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { LiveAlertCard } from '@/components/LiveAlertCard';
 import { SceneThumbnail } from '@/components/SceneThumbnail';
 import { VideoPlayerModal } from '@/components/VideoPlayer';
+import { AreaTimeline } from '@/pages/search-area/AreaTimeline';
 import { LiveFeeds } from '@/pages/search-area/LiveFeeds';
 import {
   CameraLayer,
@@ -40,6 +42,7 @@ import { CaseManageMenu } from '@/pages/cases/manage/CaseManageMenu';
 import { findCamera, toRouteMap } from '@/pages/route-tracking/routeMap';
 import { areaLevelColor, statusColor } from '@/theme';
 import { requestNotificationPermission } from '@/utils/alertSignals';
+import { TIMELINE_STEP_MS, TIMELINE_STEPS, timelineSteps } from '@/utils/areaTimeline';
 import { formatSimilarity, formatTime, severityLabel } from '@/utils/format';
 
 const LEVEL_LABEL: Record<AreaLevelView, string> = { high: '높음', mid: '중간', low: '낮음' };
@@ -78,13 +81,69 @@ export function SearchAreaPage() {
   const { message } = App.useApp();
 
   const { data: caseView } = useCaseView(caseId);
+  // 재생 막대: null이면 '지금'(3분 자동 갱신), 숫자면 과거 시점 칸
+  const [rawStepIdx, setStepIdx] = useState<number | null>(null);
+  const [rawPlaying, setAreaPlaying] = useState(false);
+  // 재생·이동을 처음 할 때 기준 시각과 끝 시각을 고정한다(같은 시점을 다시 받지 않게)
+  const [timeline, setTimeline] = useState<{ basis: string; endMs: number } | null>(null);
   const {
-    data: area,
+    data: liveArea,
     error: areaError,
     isLoading: areaLoading,
     isFetching: areaFetching,
     refetch: refetchArea,
-  } = useSearchArea(caseId);
+  } = useSearchArea(caseId, rawStepIdx === null);
+  // 기준(마지막 확정 장면)이 바뀌면 고정해 둔 시점들은 버리고 '지금'으로 돌아간다
+  const tl = timeline && liveArea && timeline.basis === liveArea.basisObservedAt ? timeline : null;
+  const stepIdx = tl ? rawStepIdx : null;
+  const areaPlaying = !!tl && rawPlaying;
+  const steps = useMemo(() => (tl ? timelineSteps(tl.basis, tl.endMs) : []), [tl]);
+  const pastAreas = useSearchAreasAt(caseId, steps, !!tl);
+  const loadedSteps = pastAreas.filter((q) => q.data).length;
+  const startTimeline = () => {
+    if (!tl && liveArea)
+      setTimeline({ basis: liveArea.basisObservedAt, endMs: new Date(liveArea.asOf).getTime() });
+  };
+  // 고른 시점을 아직 못 받았으면 그 앞의 받아 둔 시점을 그대로 보여 준다(깜빡임 없음)
+  const area =
+    stepIdx === null || stepIdx < 0
+      ? liveArea
+      : (pastAreas
+          .slice(0, stepIdx + 1)
+          .reverse()
+          .find((q) => q.data)?.data ?? liveArea);
+  // 재생: 다음 시점을 받았으면 넘어가고, 마지막 뒤에는 '지금'으로 돌아와 멈춘다
+  useEffect(() => {
+    if (!areaPlaying) return;
+    const t = setTimeout(() => {
+      const next = (stepIdx ?? -1) + 1;
+      if (next >= TIMELINE_STEPS) {
+        setStepIdx(null);
+        setAreaPlaying(false);
+      } else if (pastAreas[next]?.data) {
+        setStepIdx(next);
+      }
+    }, TIMELINE_STEP_MS);
+    return () => clearTimeout(t);
+  }, [areaPlaying, stepIdx, pastAreas]);
+  const toggleAreaPlay = () => {
+    if (areaPlaying) {
+      setAreaPlaying(false);
+      return;
+    }
+    startTimeline();
+    setStepIdx(null === stepIdx || stepIdx >= TIMELINE_STEPS - 1 ? -1 : stepIdx);
+    setAreaPlaying(true);
+  };
+  const moveTimeline = (i: number) => {
+    setAreaPlaying(false);
+    if (i >= TIMELINE_STEPS) {
+      setStepIdx(null);
+      return;
+    }
+    startTimeline();
+    setStepIdx(i);
+  };
   const { data: route } = useRoute(caseId);
   const { data: cameras = [] } = useCameras(caseId);
   const { data: zones = [] } = useDangerZones();
@@ -123,11 +182,12 @@ export function SearchAreaPage() {
     ? `${basisScene.cameraCode} ${formatTime(basisScene.startAt)}`
     : `${caseView?.lastSeenPlace.name ?? '마지막 목격 장소'} ${area ? formatTime(area.basisObservedAt) : ''}`;
 
+  // 지도 맞춤은 '지금' 범위의 낮음 단계에 맞춘다(재생 중에 화면이 움직이지 않게)
   const fitTo = useMemo(() => {
-    const low = area?.levels.find((l) => l.level === 'low');
+    const low = liveArea?.levels.find((l) => l.level === 'low');
     const pts = low?.polygons.flatMap((p) => p[0] ?? []) ?? [];
     return pts.length ? pts : cameras.map((c) => c.location);
-  }, [area, cameras]);
+  }, [liveArea, cameras]);
 
   const onRespond = (a: AlertView, yes: boolean) =>
     decideAlert.mutate(
@@ -216,6 +276,24 @@ export function SearchAreaPage() {
           <KakaoMap
             fitTo={fitTo}
             topLeft={<LayerToggle options={OPTIONS} value={layers} onToggle={toggle} />}
+            topCenter={
+              liveArea && (
+                <AreaTimeline
+                  basisIso={tl?.basis ?? liveArea.basisObservedAt}
+                  steps={
+                    steps.length
+                      ? steps
+                      : timelineSteps(liveArea.basisObservedAt, new Date(liveArea.asOf).getTime())
+                  }
+                  index={stepIdx === null || stepIdx < 0 ? TIMELINE_STEPS : stepIdx}
+                  onIndex={moveTimeline}
+                  playing={areaPlaying}
+                  onTogglePlay={toggleAreaPlay}
+                  loaded={loadedSteps}
+                  started={!!tl}
+                />
+              )
+            }
             bottomLeft={
               <MapLegend
                 items={[

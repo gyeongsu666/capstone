@@ -1,5 +1,5 @@
 // 현재 위치 범위 · 실시간 감시 · 출현 알림 (openapi.json + 요청서 R2)
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getCase } from '@/api/cases';
 import { isApiError, request } from '@/api/client';
 import { idServer, idView, PAGE_LIMIT } from '@/api/convert';
@@ -60,13 +60,32 @@ export const areaUnavailableReason = (e: unknown): string | null => {
 };
 
 /** 현재 위치 범위. 조회할 때 서버가 계산하므로 "새로고침" = 다시 조회 */
-export function useSearchArea(caseId: string) {
+/** 지금 기준 범위. live=false(과거 시점을 보는 중)면 3분 자동 갱신을 멈춘다 */
+export function useSearchArea(caseId: string, live = true) {
   return useQuery({
     queryKey: queryKeys.search.area(caseId),
     queryFn: () => getSearchArea(caseId),
     select: fromServerSearchArea,
-    refetchInterval: AREA_REFRESH_MS,
+    refetchInterval: live ? AREA_REFRESH_MS : false,
     retry: (n, e) => !areaUnavailableReason(e) && n < 2,
+  });
+}
+
+/**
+ * 과거 시점(as_of)들의 범위(재생 막대). 시점은 바뀌지 않으므로 한 번 받은 것은 다시 요청하지 않는다.
+ * enabled=false면 아무것도 받지 않는다(재생을 처음 누를 때 켠다).
+ */
+export function useSearchAreasAt(caseId: string, asOfs: string[], enabled: boolean) {
+  return useQueries({
+    queries: asOfs.map((asOf) => ({
+      queryKey: [...queryKeys.search.area(caseId), asOf] as const,
+      queryFn: () => getSearchArea(caseId, asOf),
+      select: fromServerSearchArea,
+      enabled,
+      staleTime: Infinity,
+      gcTime: 30 * 60_000,
+      retry: 1,
+    })),
   });
 }
 

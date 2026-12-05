@@ -22,6 +22,8 @@ interface KakaoMapProps {
   topLeft?: ReactNode;
   /** 지도 왼쪽 아래(범례) */
   bottomLeft?: ReactNode;
+  /** 지도 위쪽 가운데(범위 재생 막대) */
+  topCenter?: ReactNode;
   onClick?: (pos: LatLngView) => void;
   style?: CSSProperties;
 }
@@ -52,7 +54,7 @@ function Notice({ title, detail }: { title: string; detail?: ReactNode }) {
 
 /** 카카오맵 래퍼: 로딩·키 없음·실패 처리, 일반/위성 전환, 지도 위 배치 칸 */
 export function KakaoMap(props: KakaoMapProps) {
-  const { topLeft, bottomLeft, style } = props;
+  const { topLeft, bottomLeft, topCenter, style } = props;
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', ...style }}>
       {KAKAO_KEY ? (
@@ -71,6 +73,19 @@ export function KakaoMap(props: KakaoMapProps) {
       )}
       {topLeft && (
         <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 10 }}>{topLeft}</div>
+      )}
+      {topCenter && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 10,
+          }}
+        >
+          {topCenter}
+        </div>
       )}
       {bottomLeft && (
         <div style={{ position: 'absolute', bottom: 12, left: 12, zIndex: 10 }}>{bottomLeft}</div>
