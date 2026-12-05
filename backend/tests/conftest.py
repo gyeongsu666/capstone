@@ -52,7 +52,8 @@ def schema_sql_for_test() -> str:
 
     sql = SCHEMA_SQL.read_text(encoding="utf-8")
     sql = sql if HAS_POSTGIS else without_postgis(sql)
-    return sql + "\n" + (ROOT / "alembic/versions/0002_road_graph.sql").read_text(encoding="utf-8")
+    later = sorted((ROOT / "alembic/versions").glob("000[2-9]_*.sql"))  # 0001 이후 마이그레이션 차례로
+    return sql + "\n" + "\n".join(p.read_text(encoding="utf-8") for p in later)
 
 
 def pytest_configure(config):

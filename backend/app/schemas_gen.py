@@ -1523,7 +1523,7 @@ class SearchArea(BaseModel):
 
 class WatchCameraStatus(BaseModel):
     """
-    캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분.
+    캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분. 시연용 실시간 영상은 시작 전 waiting(LIVE_NOT_STARTED), 끝난 뒤 ended(LIVE_ENDED). 둘은 장애가 아니라 전체 상태 watching에 포함된다.
     """
 
     model_config = ConfigDict(
@@ -1533,7 +1533,14 @@ class WatchCameraStatus(BaseModel):
     stream_session_id: UUID | None
     seq: Annotated[int, Field(ge=0)]
     status: Literal[
-        "starting", "watching", "reconnecting", "stopped", "failed", "unknown"
+        "starting",
+        "watching",
+        "reconnecting",
+        "stopped",
+        "failed",
+        "unknown",
+        "waiting",
+        "ended",
     ]
     heartbeat_at: AwareDatetime | None
     last_frame_at: AwareDatetime | None
@@ -1709,42 +1716,6 @@ class FieldOfViewDeg(RootModel[float]):
     root: Annotated[float, Field(gt=0.0, le=360.0)]
 
 
-class Camera(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    node_id: Annotated[int, Field(ge=1, le=2147483647)]
-    camera_id: CameraId | None
-    kind: Literal["camera", "waypoint"]
-    name: str
-    location: GeoPoint
-    direction_deg: DirectionDeg | None
-    field_of_view_deg: FieldOfViewDeg | None
-    edge_node_map: EdgeNodeMap | None
-    has_stream: bool
-    version: Annotated[int, Field(ge=1)]
-    created_at: Annotated[
-        AwareDatetime,
-        Field(
-            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
-        ),
-    ]
-    updated_at: Annotated[
-        AwareDatetime,
-        Field(
-            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
-        ),
-    ]
-
-
-class CameraCreated(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    camera: Camera
-    route_task: TaskAccepted | None
-
-
 class CameraPatch(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1757,19 +1728,6 @@ class CameraPatch(BaseModel):
     edge_node_map: EdgeNodeMap | None = None
     stream_url: StreamUrl | None = None
     expected_version: Annotated[int, Field(ge=1)]
-
-
-class CameraPage(BaseModel):
-    """
-    cursor는 불투명 문자열. 필터 변경 시 초기화. 정렬 키와 ID로 안정 정렬하며 next_cursor=null이면 마지막 페이지.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    items: list[Camera]
-    next_cursor: str | None
-    has_more: bool
 
 
 class DetourRatio(RootModel[float]):
@@ -2015,21 +1973,6 @@ class SystemSettingsPatch(BaseModel):
     max_upload_bytes: Annotated[int | None, Field(ge=1)] = None
     expected_version: Annotated[int, Field(ge=1)]
     out_of_filter_threshold: OutOfFilterThreshold | None = None
-
-
-class MapData(BaseModel):
-    """
-    사용자 지도용 읽기 전용. 스트림 URL·접속 정보 없음. 사건 전용 카메라는 case_id로 해당 권한을 확인한 경우에만 포함.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    cameras: list[Camera]
-    walk_edges: list[WalkEdge]
-    danger_zones: list[DangerZone]
-    next_cursor: str | None
-    has_more: bool
 
 
 class VideoRetentionDays(RootModel[int]):
@@ -2415,6 +2358,43 @@ class DemoTimeAlignment(BaseModel):
     ]
 
 
+class CameraLiveVideo(BaseModel):
+    """
+    시연용 실시간 영상. starts_at 전에는 감시 대기, 그 뒤로는 (지금 - starts_at) 위치를 실시간 속도로 감시하고, ends_at에 멈춘다(반복 없음). 화면은 같은 위치를 재생해 실시간 카메라처럼 보여 준다.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    duration_s: Annotated[float, Field(gt=0.0)]
+    playback_url: str
+
+
+class LiveVideoUpload(BaseModel):
+    """
+    mp4·mov·avi·mkv. 서버가 브라우저용 H.264 MP4로 바꿔 저장한다(감시 워커와 화면이 같은 파일을 쓴다). 크기 제한은 영상 업로드와 같다(system_settings.max_upload_bytes).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    file: bytes
+    starts_at: Annotated[
+        AwareDatetime, Field(description="실시간 재생을 시작할 시각. 시간대 필수.")
+    ]
+    expected_version: Annotated[int, Field(ge=1)]
+
+
+class LiveVideoPatch(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    starts_at: AwareDatetime
+    expected_version: Annotated[int, Field(ge=1)]
+
+
 class Case(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -2478,5 +2458,75 @@ class CasePage(BaseModel):
         extra="forbid",
     )
     items: list[Case]
+    next_cursor: str | None
+    has_more: bool
+
+
+class Camera(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    node_id: Annotated[int, Field(ge=1, le=2147483647)]
+    camera_id: CameraId | None
+    kind: Literal["camera", "waypoint"]
+    name: str
+    location: GeoPoint
+    direction_deg: DirectionDeg | None
+    field_of_view_deg: FieldOfViewDeg | None
+    edge_node_map: EdgeNodeMap | None
+    has_stream: Annotated[
+        bool,
+        Field(
+            description="스트림 주소나 시연용 실시간 영상이 있으면 true(감시 대상). 주소는 응답에 넣지 않는다."
+        ),
+    ]
+    version: Annotated[int, Field(ge=1)]
+    created_at: Annotated[
+        AwareDatetime,
+        Field(
+            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
+        ),
+    ]
+    updated_at: Annotated[
+        AwareDatetime,
+        Field(
+            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
+        ),
+    ]
+    live_video: CameraLiveVideo | None
+
+
+class CameraCreated(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    camera: Camera
+    route_task: TaskAccepted | None
+
+
+class CameraPage(BaseModel):
+    """
+    cursor는 불투명 문자열. 필터 변경 시 초기화. 정렬 키와 ID로 안정 정렬하며 next_cursor=null이면 마지막 페이지.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    items: list[Camera]
+    next_cursor: str | None
+    has_more: bool
+
+
+class MapData(BaseModel):
+    """
+    사용자 지도용 읽기 전용. 스트림 URL·접속 정보 없음. 사건 전용 카메라는 case_id로 해당 권한을 확인한 경우에만 포함.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    cameras: list[Camera]
+    walk_edges: list[WalkEdge]
+    danger_zones: list[DangerZone]
     next_cursor: str | None
     has_more: bool

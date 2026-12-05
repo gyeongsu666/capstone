@@ -20,7 +20,9 @@ from app.errors import ApiError
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
 VIDEO_FORMATS = {"mov,mp4,m4a,3gp,3g2,mj2", "avi", "matroska,webm"}
 # MPO는 아이폰 등이 찍는 여러 장 묶음 JPEG. 첫 장이 일반 JPEG라 그대로 .jpg로 받는다.
-IMAGE_FORMATS = {"JPEG": ".jpg", "MPO": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+# HEIF(.heic)는 아이폰 기본 사진 형식. pillow-heif로 열고, 받은 뒤 normalize_photo로 JPEG로 바꾼다.
+IMAGE_FORMATS = {"JPEG": ".jpg", "MPO": ".jpg", "PNG": ".png", "WEBP": ".webp", "HEIF": ".jpg"}
+_heif_ready = False
 CHUNK = 1024 * 1024
 
 
@@ -127,22 +129,55 @@ def probe_video(path: Path) -> VideoProbe:
     return VideoProbe(duration_s=duration, fps=fps, width=width, height=height, format_name=fmt)
 
 
+def _register_heif() -> None:
+    global _heif_ready
+    if not _heif_ready:
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+        _heif_ready = True
+
+
 def check_image(path: Path) -> tuple[str, int, int]:
-    """JPEG·PNG·WebP인지 실제로 열어 본다. (확장자, 너비, 높이)."""
+    """JPEG·PNG·WebP·HEIC인지 실제로 열어 본다. (확장자, 너비, 높이)."""
     from PIL import Image, UnidentifiedImageError
 
+    _register_heif()
     try:
         with Image.open(path) as im:
             im.verify()
         with Image.open(path) as im:
             fmt, (w, h) = im.format, im.size
     except (UnidentifiedImageError, OSError, SyntaxError) as e:
-        raise ApiError(422, "INVALID_IMAGE", "사진을 열 수 없어요(JPEG·PNG·WebP).") from e
+        raise ApiError(422, "INVALID_IMAGE", "사진을 열 수 없어요(JPEG·PNG·WebP·HEIC).") from e
     if fmt not in IMAGE_FORMATS:
-        raise ApiError(422, "INVALID_IMAGE", "JPEG·PNG·WebP 사진만 올릴 수 있어요.")
+        raise ApiError(422, "INVALID_IMAGE", "JPEG·PNG·WebP·HEIC 사진만 올릴 수 있어요.")
     if w < 16 or h < 16:
         raise ApiError(422, "INVALID_IMAGE", "사진이 너무 작아요.")
     return IMAGE_FORMATS[fmt], w, h
+
+
+def normalize_photo(path: Path) -> tuple[int, int]:
+    """check_image를 통과한 사진을 바로 세운 JPEG로 같은 자리에 다시 저장한다. (너비, 높이).
+
+    - 휴대폰 사진의 EXIF 회전값을 반영한다(분석은 OpenCV로 읽어 회전값을 보지 않을 수 있다)
+    - HEIC·PNG·WebP도 JPEG가 된다. 촬영 위치 같은 메타데이터는 남기지 않는다
+    """
+    from PIL import Image, ImageOps
+
+    _register_heif()
+    try:
+        with Image.open(path) as im:
+            upright = ImageOps.exif_transpose(im).convert("RGB")
+    except (OSError, ValueError, SyntaxError) as e:
+        raise ApiError(422, "INVALID_IMAGE", "사진을 열 수 없어요(JPEG·PNG·WebP·HEIC).") from e
+    tmp = path.with_name(path.name + ".jpg.part")
+    try:
+        upright.save(tmp, "JPEG", quality=95)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return upright.size
 
 
 def file_response(rel: str | None, media_type: str, *, download_name: str | None = None) -> FileResponse:

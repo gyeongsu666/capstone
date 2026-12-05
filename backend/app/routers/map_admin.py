@@ -1,8 +1,11 @@
 """관리자·카메라(SYS01-001), 도보 경로(SYS01-002), 위험 지역(SYS01-003), 수색 지도 조회."""
 import re
+from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
@@ -22,9 +25,13 @@ from app.common import (
 from app.db import get_db
 from app.errors import ApiError
 from app.geo import as_geojson, endpoints_match, linestring_ewkt, lon_lat, parse_geojson, point_ewkt, polygon_ewkt
-from app.models import Camera, Case, Decision, HazardZone, Node, RouteEdge, Task, Tracklet, Video, WatchAlert
+from app.media import VIDEO_EXTS, abs_path, file_response, probe_video, rel_path, remove_quietly, store_upload
+from app.models import (
+    Camera, Case, Decision, HazardZone, Node, RouteEdge, SystemSettings, Task, Tracklet, Video, WatchAlert,
+)
 from app.queue import new_task, publish, task_accepted
 from app.serializers import dump
+from app import tracking_common
 
 router = APIRouter()
 EDGES = ("top", "right", "bottom", "left")
@@ -32,6 +39,18 @@ STREAM_RE = re.compile(r"^(rtsps?|https?|file)://\S+$", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------- 직렬화
+def live_video_out(cam: Camera) -> dict[str, Any] | None:
+    """시연용 실시간 영상. 화면은 (지금 - starts_at) 위치를 재생해 실시간처럼 보여 준다."""
+    if not cam.live_video_path:
+        return None
+    return {
+        "starts_at": cam.live_starts_at,
+        "ends_at": cam.live_starts_at + timedelta(seconds=cam.live_duration_s),
+        "duration_s": round(cam.live_duration_s, 3),
+        "playback_url": f"/api/cameras/{cam.node_id}/live-video/stream",
+    }
+
+
 def camera_row_out(node: Node, cam: Camera | None, location_json: str) -> dict[str, Any]:
     is_cam = node.kind == "camera" and cam is not None
     edge_map = None
@@ -46,7 +65,8 @@ def camera_row_out(node: Node, cam: Camera | None, location_json: str) -> dict[s
         "direction_deg": cam.heading_deg if is_cam else None,
         "field_of_view_deg": cam.fov_deg if is_cam else None,
         "edge_node_map": edge_map,
-        "has_stream": bool(is_cam and cam.stream_url),
+        "has_stream": bool(is_cam and (cam.stream_url or cam.live_video_path)),
+        "live_video": live_video_out(cam) if is_cam else None,
         "version": node.version,
         "created_at": node.created_at,
         "updated_at": node.updated_at,
@@ -242,7 +262,7 @@ def delete_camera(node_id: int, request: Request, auth: AuthContext = Depends(re
     if node is None:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "노드를 찾을 수 없어요.")
     cam = db.get(Camera, node.id)
-    if cam and cam.stream_url and db.scalar(select(func.count()).select_from(Case).where(Case.status == "open", Case.watch_enabled)):
+    if cam and (cam.stream_url or cam.live_video_path) and db.scalar(select(func.count()).select_from(Case).where(Case.status == "open", Case.watch_enabled)):
         raise ApiError(409, "WATCH_ACTIVE", "실시간 감시 중인 카메라는 삭제할 수 없어요.")
     neighbours = db.scalar(select(func.count()).select_from(Camera).where(
         Camera.node_id != node.id,
@@ -258,10 +278,123 @@ def delete_camera(node_id: int, request: Request, auth: AuthContext = Depends(re
     ])
     if refs:
         raise ApiError(409, "RESOURCE_REFERENCED", "다른 자료가 이 노드를 쓰고 있어 삭제할 수 없어요.", context={"reference_count": refs})
+    live = cam.live_video_path if cam else None
     db.delete(node)  # cameras·route_edges는 함께 지워진다(ON DELETE CASCADE)
     record_audit(db, request, auth.user, "CAMERA_DELETE", "node", node_id)
     db.commit()
+    remove_quietly(live)
     return {"id": str(node_id), "deleted": True}
+
+
+# ---------------------------------------------------------------- 시연용 실시간 영상
+def _live_camera(db: Session, node_id: int, *, for_update: bool = False) -> tuple[Node, Camera]:
+    stmt = select(Node).where(Node.id == node_id, Node.scope == "global")
+    node = db.scalar(stmt.with_for_update() if for_update else stmt)
+    cam = db.get(Camera, node_id) if node is not None and node.kind == "camera" else None
+    if cam is None:
+        raise ApiError(404, "RESOURCE_NOT_FOUND", "카메라를 찾을 수 없어요.")
+    return node, cam
+
+
+def _check_live_start(starts_at: datetime) -> datetime:
+    if starts_at.tzinfo is None:
+        raise ApiError(422, "VALIDATION_ERROR", "시작 시각에 시간대를 붙여 주세요.",
+                       fields=[{"field": "starts_at", "code": "timezone", "message": "시간대 필요"}])
+    return starts_at
+
+
+def _make_live_file(db: Session, node_id: int, upload: UploadFile) -> tuple[str, float]:
+    """올린 영상을 브라우저·감시 워커가 같이 쓰는 H.264 MP4로 바꾼다. (상대 경로, 길이 초)."""
+    from app.analysis import AnalysisError, transcode
+
+    ext = Path(upload.filename or "").suffix.lower()
+    if ext not in VIDEO_EXTS:
+        raise ApiError(422, "UNSUPPORTED_VIDEO_FORMAT", "지원하지 않는 영상 형식이에요(mp4·mov·avi·mkv).")
+    stored = store_upload(upload, f"live/{node_id}/{uuid4().hex}.upload{ext}", db.get(SystemSettings, 1).max_upload_bytes)
+    out = abs_path(f"live/{node_id}/{uuid4().hex}.mp4")
+    try:
+        probe_video(abs_path(stored.rel))
+        try:
+            transcode(abs_path(stored.rel), out)
+        except AnalysisError as e:
+            raise ApiError(422, "VIDEO_TRANSCODE_FAILED", "재생용 영상으로 바꾸지 못했어요.") from e
+        duration = probe_video(out).duration_s
+    except ApiError:
+        out.unlink(missing_ok=True)
+        raise
+    finally:
+        remove_quietly(stored.rel)
+    return rel_path(out), duration
+
+
+def _live_saved(db: Session, request: Request, auth: AuthContext, node: Node, fields: list[str]) -> dict[str, Any]:
+    node.version, node.updated_at = node.version + 1, utcnow()
+    record_audit(db, request, auth.user, "CAMERA_LIVE_VIDEO_UPDATE", "node", node.id, changed_fields=fields)
+    db.commit()
+    tracking_common.notify_watch(0)  # 감시 워커가 카메라 목록을 다시 읽는다
+    return dump(S.Camera, load_camera_out(db, node.id))
+
+
+@router.put("/api/cameras/{node_id}/live-video", response_model=S.Camera, tags=["관리자·카메라"],
+            summary="시연용 실시간 영상 올리기")
+def put_live_video(
+    node_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    starts_at: datetime = Form(...),
+    expected_version: int = Form(..., ge=1),
+    auth: AuthContext = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """영상을 starts_at부터 실시간 카메라처럼 재생한다. 그 전에는 대기, 끝나면 멈춘다(반복 없음). 시연용."""
+    _check_live_start(starts_at)
+    _live_camera(db, node_id)
+    path, duration = _make_live_file(db, node_id, file)  # 변환은 잠금 없이(몇 초 걸릴 수 있다)
+    try:
+        node, cam = _live_camera(db, node_id, for_update=True)
+        check_version(node.version, expected_version)
+    except ApiError:
+        remove_quietly(path)
+        raise
+    old = cam.live_video_path
+    cam.live_video_path, cam.live_starts_at, cam.live_duration_s = path, starts_at, duration
+    out = _live_saved(db, request, auth, node, ["live_video"])
+    if old and old != path:
+        remove_quietly(old)
+    return out
+
+
+@router.patch("/api/cameras/{node_id}/live-video", response_model=S.Camera, tags=["관리자·카메라"],
+              summary="시연용 실시간 영상 시작 시각 바꾸기")
+def patch_live_video(node_id: int, body: S.LiveVideoPatch, request: Request, auth: AuthContext = Depends(require_admin),
+                     db: Session = Depends(get_db)):
+    node, cam = _live_camera(db, node_id, for_update=True)
+    check_version(node.version, body.expected_version)
+    if not cam.live_video_path:
+        raise ApiError(409, "LIVE_VIDEO_NOT_SET", "올린 시연용 영상이 없어요.")
+    cam.live_starts_at = _check_live_start(body.starts_at)
+    return _live_saved(db, request, auth, node, ["live_starts_at"])
+
+
+@router.delete("/api/cameras/{node_id}/live-video", response_model=S.Camera, tags=["관리자·카메라"],
+               summary="시연용 실시간 영상 지우기")
+def delete_live_video(node_id: int, request: Request, expected_version: int = Query(..., ge=1),
+                      auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    node, cam = _live_camera(db, node_id, for_update=True)
+    check_version(node.version, expected_version)
+    old = cam.live_video_path
+    cam.live_video_path = cam.live_starts_at = cam.live_duration_s = None
+    out = _live_saved(db, request, auth, node, ["live_video"])
+    remove_quietly(old)
+    return out
+
+
+@router.get("/api/cameras/{node_id}/live-video/stream", tags=["파일 제공"], summary="시연용 실시간 영상(MP4)")
+def stream_live_video(node_id: int, _: AuthContext = Depends(require_user), db: Session = Depends(get_db)):
+    _, cam = _live_camera(db, node_id)
+    if not cam.live_video_path:
+        raise ApiError(404, "MEDIA_NOT_FOUND", "올린 시연용 영상이 없어요.")
+    return file_response(cam.live_video_path, "video/mp4")
 
 
 # ---------------------------------------------------------------- 도보 경로

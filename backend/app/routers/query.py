@@ -14,7 +14,7 @@ from app.common import Idempotency, record_audit, request_fingerprint
 from app.config import get_settings
 from app.db import get_db
 from app.errors import ApiError
-from app.media import abs_path, check_image, file_response, remove_quietly, store_upload
+from app.media import abs_path, check_image, file_response, normalize_photo, remove_quietly, store_upload
 from app.models import Case, Decision, Tracklet, TrackletEmbedding, Video
 from app.queue import new_task, publish
 from app.routers.cases import invalidate_searches
@@ -74,7 +74,10 @@ def set_query_photo(
     _guard_query_change(db, case, expected_query_version)
     stored = store_upload(photo, f"queries/{case.id}/{uuid4().hex}.upload", MAX_PHOTO_BYTES)
     try:
-        ext, width, height = check_image(abs_path(stored.rel))
+        check_image(abs_path(stored.rel))
+        # 바로 세운 JPEG로 바꾼 뒤의 크기로 사람 영역을 검사한다(화면에 보이는 방향과 같다)
+        width, height = normalize_photo(abs_path(stored.rel))
+        ext = ".jpg"
         bbox = _parse_bbox(person_bbox, width, height)
     except ApiError:
         remove_quietly(stored.rel)

@@ -3,7 +3,7 @@ import json
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app import schemas_gen as S
@@ -35,9 +35,11 @@ HEARTBEAT_KEY = "watch:camera:{}"
 
 # ---------------------------------------------------------------- 감시 상태
 def stream_cameras(db: Session) -> list[int]:
-    """감시 범위: 전역 카메라 중 스트림 주소가 있는 것(사건 전용 업로드 카메라 제외)."""
+    """감시 범위: 전역 카메라 중 스트림 주소나 시연용 실시간 영상이 있는 것(사건 전용 업로드 카메라 제외)."""
     return list(db.scalars(select(Camera.node_id).join(Node, Node.id == Camera.node_id)
-                           .where(Node.scope == "global", Camera.stream_url.is_not(None)).order_by(Camera.node_id)).all())
+                           .where(Node.scope == "global",
+                                  or_(Camera.stream_url.is_not(None), Camera.live_video_path.is_not(None)))
+                           .order_by(Camera.node_id)).all())
 
 
 def read_heartbeats(camera_ids: list[int]) -> dict[int, dict] | None:
@@ -77,8 +79,8 @@ def watch_state(db: Session, case: Case) -> dict:
         overall = "blocked"
     elif beats is None:
         overall = "unknown"
-    elif statuses == {"watching"}:
-        overall = "watching"
+    elif statuses <= {"watching", "waiting", "ended"}:
+        overall = "watching"  # 시연용 영상의 시작 전(waiting)·끝(ended)은 장애가 아니다
     elif "watching" in statuses:
         overall = "degraded"
     elif statuses <= {"starting"}:

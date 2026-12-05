@@ -118,6 +118,11 @@ class Camera(Base):
     # 화면 가장자리(top/right/bottom/left) → 이어지는 인접 노드 ID. 진입·이탈 방향 판단에 쓴다
     edge_node_map: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     stream_url: Mapped[str | None] = mapped_column(Text)
+    # 시연용 실시간 영상(마이그레이션 0003): 올린 영상을 live_starts_at부터 실시간처럼 재생해 감시한다.
+    # 세 값은 함께 있거나 함께 없다(CHECK는 0003 SQL에 있다)
+    live_video_path: Mapped[str | None] = mapped_column(Text)
+    live_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    live_duration_s: Mapped[float | None] = mapped_column(Float(53))
     __table_args__ = (
         CheckConstraint("heading_deg >= 0 AND heading_deg < 360", name="cameras_heading_check"),
         CheckConstraint("fov_deg > 0 AND fov_deg <= 360", name="cameras_fov_check"),

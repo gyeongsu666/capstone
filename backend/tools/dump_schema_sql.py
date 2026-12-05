@@ -31,6 +31,8 @@ INSERT INTO retention_policy (id) VALUES (1);
 
 # 0001 이후 마이그레이션이 만든 테이블(각 마이그레이션의 .sql에 있다). 0001 출력에서는 뺀다
 LATER_TABLES = {"road_nodes", "road_edges"}  # 0002_road_graph
+# 0001 이후 마이그레이션이 기존 테이블에 더한 열. 0001 출력에서는 뺀다
+LATER_COLUMNS = {"cameras": {"live_video_path", "live_starts_at", "live_duration_s"}}  # 0003_live_video
 
 
 def render() -> str:
@@ -39,7 +41,10 @@ def render() -> str:
     parts = [HEADER]
     tables = [t for t in Base.metadata.sorted_tables if t.name not in LATER_TABLES]
     for table in tables:
-        parts.append(str(CreateTable(table).compile(dialect=dialect)).strip() + ";")
+        ddl = str(CreateTable(table).compile(dialect=dialect)).strip()
+        later = LATER_COLUMNS.get(table.name, set())
+        ddl = "\n".join(line for line in ddl.split("\n") if line.strip().split(" ")[0] not in later)
+        parts.append(ddl + ";")
         for index in sorted(table.indexes, key=lambda i: i.name):
             parts.append(str(CreateIndex(index).compile(dialect=dialect)).strip() + ";")
     for table in tables:

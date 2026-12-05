@@ -15,3 +15,4 @@ argon2-cffi==25.1.0
 httpx==0.28.1
 shapely==2.1.2
 pillow==13.0.0
+pillow-heif==1.9.0

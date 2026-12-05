@@ -311,6 +311,50 @@ def test_query_photo_flow(setup, as_user, sent_tasks, tmp_path):
 
 
 @pytest.mark.db
+def test_query_photo_iphone_heic_and_rotation_become_upright_jpeg(setup, as_user):
+    """아이폰 기본 HEIC와 EXIF 회전값이 있는 JPEG를 받아, 바로 세운 JPEG로 저장한다."""
+    from PIL import Image
+    from pillow_heif import register_heif_opener
+
+    from app.db import session_scope
+    from app.media import abs_path
+    from app.models import Case
+
+    register_heif_opener()
+    user = as_user("user1")
+
+    def new_case():
+        c = user.post("/api/cases", {"title": "t", "person_type": "adult", "person_name": "김민준",
+                                     "last_seen_at": "2026-11-20T08:00:00+09:00", "last_seen_location": PT(126.0, 34.0)}).json()
+        return c["case_id"], c["query"]["query_version"]
+
+    def stored(cid):
+        with session_scope() as db:
+            path = abs_path(db.get(Case, cid).query_photo_path)
+        with Image.open(path) as im:
+            return path.suffix, im.format, im.size, im.getexif().get(0x0112)
+
+    heic = io.BytesIO()
+    Image.new("RGB", (64, 128), (10, 120, 30)).save(heic, "HEIF")
+    cid, v = new_case()
+    res = user.post(f"/api/cases/{cid}/query/photo", files={"photo": ("IMG_0001.HEIC", io.BytesIO(heic.getvalue()), "image/heic")},
+                    data={"expected_query_version": str(v)})
+    assert res.status_code == 202, res.text
+    assert stored(cid) == (".jpg", "JPEG", (64, 128), None)
+
+    # 세로로 찍은 사진: 픽셀은 가로(128×64)로 저장되고 회전값 6(시계 방향 90°)이 붙는다
+    rotated = io.BytesIO()
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    Image.new("RGB", (128, 64), (200, 30, 30)).save(rotated, "JPEG", exif=exif)
+    cid, v = new_case()
+    res = user.post(f"/api/cases/{cid}/query/photo", files={"photo": ("IMG_0002.JPG", io.BytesIO(rotated.getvalue()), "image/jpeg")},
+                    data={"expected_query_version": str(v), "person_bbox": "[0, 60, 64, 68]"})
+    assert res.status_code == 202, res.text  # 사람 영역은 세운 뒤 크기(64×128) 기준
+    assert stored(cid) == (".jpg", "JPEG", (64, 128), None)
+
+
+@pytest.mark.db
 def test_query_tracklet_copies_vector(setup, as_user):
     admin, cam = setup
     vid = upload(admin, cam).json()["video_id"]

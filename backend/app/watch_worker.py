@@ -1,7 +1,9 @@
 """알고리즘 H: 실시간 감시 워커(compose의 watch 서비스, `python -m app.watch_worker`).
 
 1. 5초마다 DB에서 감시 중인 사건(기준 벡터·유사도 기준·마지막 확정 장면)과 스트림 카메라를 읽는다(Redis 알림이 오면 바로)
-2. 카메라마다 스레드가 스트림을 읽어(file://은 끝나면 처음부터 반복, 시연용) 초당 몇 장만 YOLO + ByteTrack으로 추적
+2. 카메라마다 스레드가 스트림을 읽어(file://은 끝나면 처음부터 반복) 초당 몇 장만 YOLO + ByteTrack으로 추적
+   시연용 실시간 영상(cameras.live_*)은 시작 시각 전에는 대기, 그 뒤로는 (지금 - 시작 시각) 위치를 실시간 속도로 읽고,
+   끝나면 멈춘다(반복 없음 → 같은 사람 알림이 되풀이되지 않는다)
 3. 트랙마다 가장 좋은 사람 이미지를 Intel Re-ID로 인코딩해 각 사건 기준 벡터와 코사인 비교
 4. 유사도 기준 이상이면 알림(높음 기준 이상 high, 아니면 mid). 같은 트랙은 사건마다 한 번만(DB 고유 제약)
 5. 마지막 확정 지점에서 그 카메라까지 시간상 갈 수 있는지(B와 같은 방식)를 근거로 남긴다
@@ -13,10 +15,10 @@ import math
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.config import get_settings
@@ -57,6 +59,16 @@ def alert_reason(score: float, threshold: float, model_name: str, *, min_travel_
             "available_time_s": None if available_s is None else round(available_s, 1), "reason_codes": codes, "summary": summary}
 
 
+def live_position(starts_at: datetime, duration_s: float, now: datetime) -> tuple[str, float]:
+    """시연용 실시간 영상의 지금 상태. ("waiting", 시작까지 남은 초) / ("live", 재생 위치 초) / ("ended", 0)."""
+    offset = (now - starts_at).total_seconds()
+    if offset < 0:
+        return "waiting", -offset
+    if offset >= duration_s:
+        return "ended", 0.0
+    return "live", offset
+
+
 def cosine(a, b) -> float:
     num = sum(x * y for x, y in zip(a, b))
     den = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
@@ -74,10 +86,22 @@ class WatchCase:
     last_time: datetime | None
 
 
+@dataclass(frozen=True)
+class Source:
+    """카메라 입력. live면 url은 올린 영상의 절대 경로이고 starts_at·duration_s가 있다."""
+    url: str
+    starts_at: datetime | None = None
+    duration_s: float | None = None
+
+    @property
+    def live(self) -> bool:
+        return self.starts_at is not None
+
+
 @dataclass
 class Config:
     cases: list[WatchCase] = field(default_factory=list)
-    cameras: dict[int, str] = field(default_factory=dict)  # 카메라 id → 스트림 주소
+    cameras: dict[int, Source] = field(default_factory=dict)  # 카메라 id → 입력(시연용 영상이 스트림 주소보다 먼저)
     high: float | None = None
     dist: dict[tuple[int, int], float] = field(default_factory=dict)  # (출발 노드, 카메라) → 유효 거리
 
@@ -90,8 +114,12 @@ def load_config() -> Config:
     with session_scope() as db:
         settings = db.get(SystemSettings, 1)
         cfg.high = settings.alert_high_threshold
-        cfg.cameras = dict(db.execute(select(Camera.node_id, Camera.stream_url).join(Node, Node.id == Camera.node_id)
-                                      .where(Node.scope == "global", Camera.stream_url.is_not(None))).all())
+        for cam in db.scalars(select(Camera).join(Node, Node.id == Camera.node_id).where(
+                Node.scope == "global", or_(Camera.stream_url.is_not(None), Camera.live_video_path.is_not(None)))).all():
+            if cam.live_video_path:
+                cfg.cameras[cam.node_id] = Source(str(abs_path(cam.live_video_path)), cam.live_starts_at, cam.live_duration_s)
+            else:
+                cfg.cameras[cam.node_id] = Source(cam.stream_url)
         graph = load_graph(db)
         for case in db.scalars(select(Case).where(Case.status == "open", Case.watch_enabled, Case.query_status == "ready")).all():
             speeds = {p["person_type"]: p["max_speed_mps"] for p in settings.walking_speed_presets or []}
@@ -132,13 +160,17 @@ def save_alert(wc: WatchCase, camera_id: int, session_id, track_no: int, score: 
 
 # ---------------------------------------------------------------- 카메라 스레드
 class CameraRunner(threading.Thread):
-    def __init__(self, camera_id: int, url: str, shared: dict, models_factory, redis_client):
+    def __init__(self, camera_id: int, source: Source, shared: dict, models_factory, redis_client):
         super().__init__(daemon=True, name=f"camera-{camera_id}")
-        self.camera_id, self.url, self.shared = camera_id, url, shared
+        self.camera_id, self.src, self.shared = camera_id, source, shared
+        self.url = source.url
         self.models_factory, self.redis = models_factory, redis_client
         self.stop_event = threading.Event()
         self.session_id = uuid4()
         self.seq = 0
+        self.evaluated: set[int] = set()
+        self.seen: dict[int, int] = {}
+        self.best: dict[int, tuple[float, object]] = {}
 
     def heartbeat(self, status: str, reason: str | None = None, last_frame: datetime | None = None) -> None:
         self.seq += 1
@@ -153,20 +185,59 @@ class CameraRunner(threading.Thread):
     def source(self) -> str:
         return self.url[len("file://"):] if self.url.startswith("file://") else self.url
 
+    def process(self, m: dict, frame, tracker_cfg) -> None:
+        """한 장: 사람 추적 → 트랙마다 몇 장 본 뒤 한 번 Re-ID → 사건마다 비교해 알림."""
+        cfg: Config = self.shared["config"]
+        if not cfg.cases:
+            return
+        result = m["yolo"].track(frame, persist=True, tracker=str(tracker_cfg), classes=[0], conf=.25,
+                                 device=m["device"], verbose=False)[0]
+        if result.boxes is None or result.boxes.id is None:
+            return
+        h, w = frame.shape[:2]
+        for no, xyxy, conf in zip(result.boxes.id.cpu().numpy(), result.boxes.xyxy.cpu().numpy(), result.boxes.conf.cpu().numpy()):
+            no = int(no)
+            if no in self.evaluated:
+                continue
+            x1, y1, x2, y2 = map(int, xyxy)
+            x1, x2, y1, y2 = max(0, x1), min(w, x2), max(0, y1), min(h, y2)
+            if x2 - x1 < 16 or y2 - y1 < 32:
+                continue
+            area = float(conf) * math.sqrt((x2 - x1) * (y2 - y1))
+            if area > self.best.get(no, (-1, None))[0]:
+                self.best[no] = (area, frame[y1:y2, x1:x2].copy())
+            self.seen[no] = self.seen.get(no, 0) + 1
+            if self.seen[no] < EVAL_AFTER_FRAMES:
+                continue
+            self.evaluated.add(no)
+            crop = self.best.pop(no)[1]
+            vector = [float(x) for x in m["encoder"].embed(crop)]
+            for wc in cfg.cases:
+                score = cosine(vector, wc.query)
+                level = classify_level(score, wc.threshold, cfg.high)
+                if level:
+                    save_alert(wc, self.camera_id, self.session_id, no, score, level, crop, m["cv2"], cfg.high, cfg,
+                               m["encoder"].model_id)
+
     def run(self) -> None:
         m = self.models_factory()
-        cv2, tracker_cfg = m["cv2"], abs_path(f"watch/bytetrack-{self.camera_id}.yaml")
+        tracker_cfg = abs_path(f"watch/bytetrack-{self.camera_id}.yaml")
         tracker_cfg.parent.mkdir(parents=True, exist_ok=True)
         tracker_cfg.write_text(json.dumps(dict(tracker_type="bytetrack", track_high_thresh=.25, track_low_thresh=.1,
                                                new_track_thresh=.25, track_buffer=60, match_thresh=.8, fuse_score=True)))
-        evaluated: set[int] = set()
-        seen: dict[int, int] = {}
-        best: dict[int, tuple[float, object]] = {}
+        if self.src.live:
+            self.run_live(m, tracker_cfg)
+        else:
+            self.run_stream(m, tracker_cfg)
+        self.heartbeat("stopped")
+
+    def run_stream(self, m: dict, tracker_cfg) -> None:
+        cv2 = m["cv2"]
         while not self.stop_event.is_set():
             cap = cv2.VideoCapture(self.source())
             if not cap.isOpened():
                 self.heartbeat("reconnecting", "STREAM_OPEN_FAILED")
-                time.sleep(5)
+                self.stop_event.wait(5)
                 continue
             fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
             step = max(1, round(fps / SAMPLE_FPS))
@@ -174,7 +245,7 @@ class CameraRunner(threading.Thread):
             while not self.stop_event.is_set():
                 ok, frame = cap.read()
                 if not ok:
-                    break  # 파일이면 처음부터 다시(시연용 반복 재생), 스트림이면 재연결
+                    break  # 파일이면 처음부터 다시(반복 재생), 스트림이면 재연결
                 frame_no += 1
                 if frame_no % step:
                     continue
@@ -182,41 +253,56 @@ class CameraRunner(threading.Thread):
                 if now - last_beat > 2:
                     self.heartbeat("watching", last_frame=datetime.now(timezone.utc))
                     last_beat = now
-                cfg: Config = self.shared["config"]
-                if not cfg.cases:
-                    continue
-                result = m["yolo"].track(frame, persist=True, tracker=str(tracker_cfg), classes=[0], conf=.25,
-                                         device=m["device"], verbose=False)[0]
-                if result.boxes is None or result.boxes.id is None:
-                    continue
-                h, w = frame.shape[:2]
-                for no, xyxy, conf in zip(result.boxes.id.cpu().numpy(), result.boxes.xyxy.cpu().numpy(), result.boxes.conf.cpu().numpy()):
-                    no = int(no)
-                    if no in evaluated:
-                        continue
-                    x1, y1, x2, y2 = map(int, xyxy)
-                    x1, x2, y1, y2 = max(0, x1), min(w, x2), max(0, y1), min(h, y2)
-                    if x2 - x1 < 16 or y2 - y1 < 32:
-                        continue
-                    area = float(conf) * math.sqrt((x2 - x1) * (y2 - y1))
-                    if area > best.get(no, (-1, None))[0]:
-                        best[no] = (area, frame[y1:y2, x1:x2].copy())
-                    seen[no] = seen.get(no, 0) + 1
-                    if seen[no] < EVAL_AFTER_FRAMES:
-                        continue
-                    evaluated.add(no)
-                    crop = best.pop(no)[1]
-                    vector = [float(x) for x in m["encoder"].embed(crop)]
-                    for wc in cfg.cases:
-                        score = cosine(vector, wc.query)
-                        level = classify_level(score, wc.threshold, cfg.high)
-                        if level:
-                            save_alert(wc, self.camera_id, self.session_id, no, score, level, crop, cv2, cfg.high, cfg,
-                                       m["encoder"].model_id)
+                self.process(m, frame, tracker_cfg)
             cap.release()
             if not self.source().startswith(("rtsp", "http")):
-                self.session_id, evaluated, seen, best = uuid4(), set(), {}, {}  # 반복 재생마다 새 세션(같은 트랙 번호 재사용 대비)
-        self.heartbeat("stopped")
+                # 반복 재생마다 새 세션(같은 트랙 번호 재사용 대비)
+                self.session_id, self.evaluated, self.seen, self.best = uuid4(), set(), {}, {}
+
+    def run_live(self, m: dict, tracker_cfg) -> None:
+        """시연용 실시간 영상: 시작 전 대기 → (지금 - 시작) 위치를 실시간 속도로 → 끝나면 멈춤."""
+        cv2, src = m["cv2"], self.src
+        done = False
+        while not self.stop_event.is_set():
+            state, value = live_position(src.starts_at, src.duration_s, datetime.now(timezone.utc))
+            if state == "waiting":
+                self.heartbeat("waiting", "LIVE_NOT_STARTED")
+                self.stop_event.wait(min(2.0, value))
+                continue
+            if state == "ended" or done:
+                self.heartbeat("ended", "LIVE_ENDED")
+                self.stop_event.wait(5)
+                continue
+            cap = cv2.VideoCapture(self.source())
+            if not cap.isOpened():
+                self.heartbeat("reconnecting", "STREAM_OPEN_FAILED")
+                self.stop_event.wait(5)
+                continue
+            cap.set(cv2.CAP_PROP_POS_MSEC, value * 1000)
+            next_sample, last_beat = value, 0.0
+            while not self.stop_event.is_set():
+                target = (datetime.now(timezone.utc) - src.starts_at).total_seconds()
+                pos = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000  # 다음에 읽을 장면의 영상 안 시각
+                if pos > target:  # 실시간보다 앞서면 기다린다
+                    self.stop_event.wait(min(pos - target, 0.5))
+                    continue
+                if target - pos > 1.0:  # 처리가 밀리면 장면을 풀지 않고 건너뛴다
+                    if not cap.grab():
+                        break
+                    continue
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                if pos < next_sample:
+                    continue
+                next_sample = pos + 1 / SAMPLE_FPS
+                now = time.monotonic()
+                if now - last_beat > 2:
+                    self.heartbeat("watching", last_frame=src.starts_at + timedelta(seconds=pos))
+                    last_beat = now
+                self.process(m, frame, tracker_cfg)
+            cap.release()
+            done = not self.stop_event.is_set()  # 영상을 끝까지 읽었다 → 반복하지 않는다
 
 
 def main() -> None:
@@ -239,12 +325,12 @@ def main() -> None:
             continue
         shared["config"] = cfg
         wanted = cfg.cameras if cfg.cases else {}
-        for cam_id, url in wanted.items():
+        for cam_id, src in wanted.items():
             runner = runners.get(cam_id)
-            if runner is None or not runner.is_alive() or runner.url != url:
+            if runner is None or not runner.is_alive() or runner.src != src:  # 영상·시작 시각이 바뀌면 새로
                 if runner:
                     runner.stop_event.set()
-                runners[cam_id] = CameraRunner(cam_id, url, shared, load_models, r)
+                runners[cam_id] = CameraRunner(cam_id, src, shared, load_models, r)
                 runners[cam_id].start()
         for cam_id in list(runners):
             if cam_id not in wanted:
