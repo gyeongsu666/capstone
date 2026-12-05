@@ -43,6 +43,7 @@ export const candidates: CandidateView[] = [
     ],
     travelMinutes: 7,
     expectedMinutes: 6,
+    isQueryScene: false,
   },
   {
     id: 'cand-b',
@@ -55,6 +56,7 @@ export const candidates: CandidateView[] = [
     reasons: [{ kind: 'route_ok', text: '경로 일관' }],
     travelMinutes: null,
     expectedMinutes: null,
+    isQueryScene: false,
   },
   {
     id: 'cand-c',
@@ -67,6 +69,7 @@ export const candidates: CandidateView[] = [
     reasons: [{ kind: 'time_short', text: '이동 시간 부족' }],
     travelMinutes: 3,
     expectedMinutes: 9,
+    isQueryScene: false,
   },
   {
     id: 'cand-e',
@@ -79,6 +82,7 @@ export const candidates: CandidateView[] = [
     reasons: [{ kind: 'out_of_filter', text: '도보 범위 밖' }],
     travelMinutes: null,
     expectedMinutes: null,
+    isQueryScene: false,
   },
   {
     id: 'cand-f',
@@ -91,6 +95,7 @@ export const candidates: CandidateView[] = [
     reasons: [{ kind: 'low_quality', text: '화질 낮음' }],
     travelMinutes: null,
     expectedMinutes: null,
+    isQueryScene: false,
   },
 ];
 

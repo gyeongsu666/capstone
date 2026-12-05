@@ -19,12 +19,15 @@ interface TrackingState {
   searchId: Record<string, string | null>;
   /** 사건별 진행 중인 기준 사진 특징 추출 작업 */
   embedTask: Record<string, string | null>;
+  /** 이 화면에서 시작한 검색의 방향(search_id별). 검색 결과 안내 문구에 쓴다 */
+  searchDirection: Record<string, 'forward' | 'backward' | 'all'>;
   setMode: (mode: TrackingMode) => void;
   select: (candidateId: string | null) => void;
   setFocused: (c: CandidateView | null) => void;
   addMyDecided: (candidateId: string) => void;
   setSearchId: (caseId: string, searchId: string | null) => void;
   setEmbedTask: (caseId: string, taskId: string | null) => void;
+  setSearchDirection: (searchId: string, direction: 'forward' | 'backward' | 'all') => void;
 }
 
 /** 동선 추적 화면 상태 */
@@ -35,6 +38,7 @@ export const useTrackingStore = create<TrackingState>((set) => ({
   myDecidedIds: [],
   searchId: {},
   embedTask: {},
+  searchDirection: {},
   setMode: (mode) => set({ mode }),
   select: (selectedCandidateId) => set({ selectedCandidateId }),
   setFocused: (focused) => set({ focused }),
@@ -43,4 +47,6 @@ export const useTrackingStore = create<TrackingState>((set) => ({
     set((s) => ({ searchId: { ...s.searchId, [caseId]: searchId } })),
   setEmbedTask: (caseId, taskId) =>
     set((s) => ({ embedTask: { ...s.embedTask, [caseId]: taskId } })),
+  setSearchDirection: (searchId, direction) =>
+    set((s) => ({ searchDirection: { ...s.searchDirection, [searchId]: direction } })),
 }));

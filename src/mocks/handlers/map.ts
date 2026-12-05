@@ -69,6 +69,7 @@ export function toServerCamera(c: DbCamera): S['Camera'] {
     field_of_view_deg: c.fov_deg,
     edge_node_map: null,
     has_stream: false,
+    live_video: null,
     version: c.version ?? 1,
     created_at: CREATED_AT,
     updated_at: CREATED_AT,

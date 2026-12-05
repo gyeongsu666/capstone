@@ -204,6 +204,7 @@ export function toServerCandidate(
   return {
     tracklet: toServerTracklet(scene),
     similarity: v.similarity,
+    is_query_scene: false,
     reason: {
       similarity: v.similarity,
       threshold,

@@ -79,6 +79,7 @@ export function ConfirmArea({
     >
       <header style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>확인 요청</h2>
+        {c.isQueryScene && <Tag color="blue">기준 장면</Tag>}
         {hasOverlap && <Tag color="orange">사람 겹침</Tag>}
         {c.outOfFilter && <Tag color="orange">필터 밖</Tag>}
         {c.status === 'needs_recheck' && <Tag color="orange">재확인 필요</Tag>}

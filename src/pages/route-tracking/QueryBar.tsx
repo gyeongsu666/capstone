@@ -263,25 +263,52 @@ export function QueryBar({
         </span>
       ) : (
         !readOnly && (
-          <Tooltip
-            title={hasReady ? '지금 조건으로 다시 검색' : '특징 추출이 끝난 기준 대상이 필요해요'}
-          >
-            <Button
-              icon={<ReloadOutlined />}
-              disabled={!hasReady}
-              loading={runSearch.isPending}
-              onClick={() =>
-                runSearch.mutate(
-                  { anchorDecisionId },
-                  {
-                    onError: (e) => message.error(errorText(e, '검색을 시작하지 못했어요.')),
-                  },
-                )
+          <Space size={8}>
+            {anchorDecisionId && (
+              <Tooltip title="확정한 장면과 상관없이 모든 카메라·모든 시간에서 다시 찾아요(시각 순)">
+                <Button
+                  icon={<ClockCircleOutlined />}
+                  disabled={!hasReady}
+                  loading={runSearch.isPending && runSearch.variables?.direction === 'all'}
+                  onClick={() =>
+                    runSearch.mutate(
+                      { direction: 'all' },
+                      {
+                        onError: (e) => message.error(errorText(e, '검색을 시작하지 못했어요.')),
+                      },
+                    )
+                  }
+                >
+                  전체 시간 다시 검색
+                </Button>
+              </Tooltip>
+            )}
+            <Tooltip
+              title={
+                !hasReady
+                  ? '특징 추출이 끝난 기준 대상이 필요해요'
+                  : anchorDecisionId
+                    ? '마지막 확정 장면 뒤를 다시 검색'
+                    : '모든 카메라·모든 시간에서 다시 검색'
               }
             >
-              다시 검색
-            </Button>
-          </Tooltip>
+              <Button
+                icon={<ReloadOutlined />}
+                disabled={!hasReady}
+                loading={runSearch.isPending && runSearch.variables?.direction !== 'all'}
+                onClick={() =>
+                  runSearch.mutate(
+                    { anchorDecisionId },
+                    {
+                      onError: (e) => message.error(errorText(e, '검색을 시작하지 못했어요.')),
+                    },
+                  )
+                }
+              >
+                다시 검색
+              </Button>
+            </Tooltip>
+          </Space>
         )
       )}
     </div>

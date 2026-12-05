@@ -70,6 +70,8 @@ export interface CandidateView {
   travelMinutes: number | null;
   /** 도보 기준 예상 시간(분) */
   expectedMinutes: number | null;
+  /** 사건을 만들 때 직접 고른 장면(기준 장면) */
+  isQueryScene: boolean;
 }
 
 export type VerdictView = 'yes' | 'no' | 'hold';

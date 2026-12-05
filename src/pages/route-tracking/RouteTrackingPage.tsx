@@ -75,6 +75,9 @@ function Center({ children }: { children: ReactNode }) {
   );
 }
 
+/** 확정 장면이 없을 때의 첫 검색, 전체 시간 다시 검색 */
+const ALL_TIMES_LABEL = '모든 카메라·모든 시간(시각 순)';
+
 /**
  * 동선 추적: 후보 검색 · 장면 확인 · 경로 확인을 한 화면에서.
  * 질의 바 → 검토/지도 전환(확인 영역 · 미니맵 · 대기열) → 아래 탭(타임라인 | 결정 기록)
@@ -94,6 +97,7 @@ export function RouteTrackingPage() {
   const searchId = useCurrentSearchId(caseId);
   const latestSearchId = useLatestSearchId(caseId);
   const setSearchId = useTrackingStore((s) => s.setSearchId);
+  const searchDirection = useTrackingStore((s) => s.searchDirection);
   const { data: search } = useSearchRun(caseId, searchId);
   const searchDone = search?.status === 'done';
   const { data: queue, isLoading: queueLoading } = useQueue(caseId, searchId, searchDone);
@@ -144,7 +148,10 @@ export function RouteTrackingPage() {
         total: after.length,
         newIds,
         cameraCount: Number(t.result?.searched_camera_count ?? 0) || null,
-        anchorLabel: anchorLabelRef.current,
+        anchorLabel:
+          useTrackingStore.getState().searchDirection[searchId] === 'all'
+            ? ALL_TIMES_LABEL
+            : anchorLabelRef.current,
       });
       message.success(
         `검색이 끝났어요. 후보 ${after.length}개${newIds.length ? ` · 새 후보 ${newIds.length}개` : ' · 새 후보 없음'}`,
@@ -181,11 +188,13 @@ export function RouteTrackingPage() {
   const anchorDecisionId = lastConfirmed?.decisionId ?? null;
   const anchorLabel = lastConfirmed
     ? `${lastConfirmed.scene.cameraCode} ${formatTime(lastConfirmed.scene.startAt)} 이후`
-    : '마지막 목격 장소 기준';
+    : ALL_TIMES_LABEL;
   useEffect(() => {
     anchorLabelRef.current = anchorLabel;
   }, [anchorLabel]);
   const result = searchResult?.caseId === caseId ? searchResult : null;
+  // 지금 보는 검색이 이 화면에서 시작한 모든 시간대 검색인지(새로 고치면 모른다 → 기준 문구로 돌아감)
+  const viewingAll = !!searchId && searchDirection[searchId] === 'all';
   const searching = searchRunning || runSearch.isPending;
   const items = searchDone ? (queue?.items ?? []) : [];
 
@@ -346,7 +355,10 @@ export function RouteTrackingPage() {
     if (searching) {
       return (
         <Center>
-          <SearchProgress task={searchTask} anchorLabel={anchorLabel} />
+          <SearchProgress
+            task={searchTask}
+            anchorLabel={viewingAll ? ALL_TIMES_LABEL : anchorLabel}
+          />
         </Center>
       );
     }
@@ -438,7 +450,7 @@ export function RouteTrackingPage() {
             className="num"
             style={{ fontWeight: 400, fontSize: 12, color: 'rgba(0,0,0,0.55)' }}
           >
-            {lastConfirmed ? `${anchorLabel} · 도보 가능` : ''}
+            {viewingAll ? ALL_TIMES_LABEL : lastConfirmed ? `${anchorLabel} · 도보 가능` : ''}
           </span>
         </span>
       }
@@ -578,7 +590,7 @@ export function RouteTrackingPage() {
             message={
               <span className="num">
                 {formatTime(result.at)} 검색 완료 · {result.anchorLabel}
-                {result.cameraCount
+                {result.cameraCount && result.anchorLabel !== ALL_TIMES_LABEL
                   ? ` 도보로 갈 수 있는 카메라 ${result.cameraCount}대에서`
                   : ''}{' '}
                 후보 <b>{result.total}개</b>를 찾았어요 ·{' '}

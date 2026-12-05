@@ -364,6 +364,7 @@ export const fromServerCandidate = (c: S['Candidate']): CandidateView => ({
   reasons: reasonsOf(c.reason),
   travelMinutes: toMinutes(c.reason.available_time_s),
   expectedMinutes: toMinutes(c.reason.minimum_travel_time_s),
+  isQueryScene: c.is_query_scene,
 });
 
 export const fromServerSearchRun = (s: S['SearchRun']): SearchRunView => ({

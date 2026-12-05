@@ -53,6 +53,11 @@ export function CandidateCard({ candidate: c, active, isNew, onClick }: Candidat
           <span className="num" style={{ fontWeight: 600, fontSize: 14 }}>
             {c.scene.cameraCode} {formatTime(c.scene.startAt)}
           </span>
+          {c.isQueryScene && (
+            <Tooltip title="사건을 만들 때 직접 고른 장면이에요. 동선에 넣으려면 예를 누르세요">
+              <span style={{ fontSize: 12, color: PRIMARY, fontWeight: 600 }}>기준 장면</span>
+            </Tooltip>
+          )}
           {isNew && <span style={{ fontSize: 12, color: PRIMARY, fontWeight: 600 }}>새 후보</span>}
           {c.status !== 'pending' && <SceneStatusBadge status={c.status} small />}
           {c.outOfFilter && (

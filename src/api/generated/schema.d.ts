@@ -1722,8 +1722,11 @@ export interface components {
         };
         /** @description anchor 미지정이면 최초 목격 기준. anchor는 활성 confirmed이고 재확인 불필요해야 함. 시간 범위 양끝 포함 선택 조건이며 from < to. done·active·권한 있는 영상과 동일 모델/차원만 검색. rejected는 해당 트랙렛만 제외; deferred는 재검토 가능. */
         SearchRequest: {
-            /** @enum {string} */
-            direction: "forward" | "backward";
+            /**
+             * @description forward: 기준 이후 장면, backward: 기준 이전 장면, all: 모든 카메라·모든 시간(확정 장면이 없을 때의 첫 검색). all은 anchor_decision_id와 함께 쓸 수 없고(422), 기준은 직접 고른 장면(없으면 최초 목격)이며 결과는 장면 시작 시각 순이다.
+             * @enum {string}
+             */
+            direction: "forward" | "backward" | "all";
             anchor_decision_id?: string | null;
             /**
              * Format: date-time
@@ -1783,6 +1786,8 @@ export interface components {
             decision_id: string | null;
             clip_start_s: number;
             clip_end_s: number;
+            /** @description 사건을 만들 때 직접 고른 장면(query_source=tracklet)이면 true. 화면에 '기준 장면'으로 표시한다. */
+            is_query_scene: boolean;
         };
         CandidatePage: {
             search: components["schemas"]["SearchRun"];

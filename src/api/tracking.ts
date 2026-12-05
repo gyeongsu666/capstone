@@ -279,25 +279,30 @@ export function useEmbedTask(caseId: string, onFinish?: (t: TaskView) => void) {
 
 /**
  * 후보 검색 실행. 기준·조건 버전은 사건을 새로 받아 보낸다.
- * anchorDecisionId를 주면 그 확정 장면 기준(없으면 서버가 최초 목격 기준).
+ * anchorDecisionId를 주면 그 확정 장면 기준 앞으로 검색.
+ * 없으면(확정 장면이 없는 첫 검색) 모든 카메라·모든 시간을 검색한다(direction=all, 결과는 시각 순).
  */
 export function useRunSearch(caseId: string) {
   const setSearchId = useTrackingStore((s) => s.setSearchId);
+  const setSearchDirection = useTrackingStore((s) => s.setSearchDirection);
   const freshCase = useFreshCase(caseId);
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (v: {
       anchorDecisionId?: string | null;
-      direction?: 'forward' | 'backward';
+      direction?: 'forward' | 'backward' | 'all';
     }) => {
       const c = await freshCase();
-      return createSearch(caseId, {
-        direction: v.direction ?? 'forward',
+      const direction = v.direction ?? (v.anchorDecisionId ? 'forward' : 'all');
+      const run = await createSearch(caseId, {
+        direction,
         anchor_decision_id: v.anchorDecisionId ?? undefined,
         max_candidates: 100,
         expected_query_version: c.query.query_version,
         expected_conditions_version: c.search_conditions.version,
       });
+      setSearchDirection(run.search_id, direction);
+      return run;
     },
     onSuccess: (run) => {
       setSearchId(caseId, run.search_id);
