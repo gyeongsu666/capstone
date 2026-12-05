@@ -32,7 +32,10 @@ INSERT INTO retention_policy (id) VALUES (1);
 # 0001 이후 마이그레이션이 만든 테이블(각 마이그레이션의 .sql에 있다). 0001 출력에서는 뺀다
 LATER_TABLES = {"road_nodes", "road_edges"}  # 0002_road_graph
 # 0001 이후 마이그레이션이 기존 테이블에 더한 열. 0001 출력에서는 뺀다
-LATER_COLUMNS = {"cameras": {"live_video_path", "live_starts_at", "live_duration_s"}}  # 0003_live_video
+LATER_COLUMNS = {
+    "cameras": {"live_video_path", "live_starts_at", "live_duration_s"},  # 0003_live_video
+    "system_settings": {"road_map_bbox"},  # 0005_road_bbox
+}
 # 0001 이후 마이그레이션이 바꾼 CHECK. 0001 출력에는 바꾸기 전 모양을 쓴다(지금 모양 → 0001 모양)
 LATER_CHECKS = {
     "direction IN ('forward','backward','all')": "direction IN ('forward','backward')",  # 0004_search_all

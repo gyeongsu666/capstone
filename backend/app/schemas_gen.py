@@ -1495,43 +1495,6 @@ class BasisDecisionId(RootModel[str]):
     ]
 
 
-class SearchArea(BaseModel):
-    """
-    단계 1/2/3 각각 1개, 폴리곤 중첩 정책은 설정 참조. 계산 불가/입력 미확정은 409, 빈 도형을 부재나 안전 지역으로 해석하지 않음.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    case_id: Annotated[int, Field(ge=1, le=2147483647)]
-    case_version: Annotated[int, Field(ge=1)]
-    calculated_at: Annotated[
-        AwareDatetime,
-        Field(
-            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
-        ),
-    ]
-    as_of: Annotated[
-        AwareDatetime,
-        Field(
-            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
-        ),
-    ]
-    basis_decision_id: BasisDecisionId | None
-    basis_location: GeoPoint
-    basis_observed_at: Annotated[
-        AwareDatetime,
-        Field(
-            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
-        ),
-    ]
-    walking_speed_mps: Annotated[float, Field(gt=0.0)]
-    levels: Annotated[list[AreaLevel], Field(max_length=3, min_length=3)]
-    hazard_overlaps: list[HazardOverlap]
-    priority_areas: list[PriorityArea]
-    warnings: list[Warning]
-
-
 class WatchCameraStatus(BaseModel):
     """
     캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분. 시연용 실시간 영상은 시작 전 waiting(LIVE_NOT_STARTED), 끝난 뒤 ended(LIVE_ENDED). 둘은 장애가 아니라 전체 상태 watching에 포함된다.
@@ -2406,6 +2369,30 @@ class LiveVideoPatch(BaseModel):
     expected_version: Annotated[int, Field(ge=1)]
 
 
+class AreaDataEdge(BaseModel):
+    """
+    길 지도를 가져온 범위 밖의 막다른 길 끝. 그 너머 길 정보가 없어 범위가 여기서 끊긴다. 범위 안의 막다른 길(건물 앞 등)은 넣지 않는다.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    location: GeoPoint
+    level: Annotated[
+        int,
+        Field(
+            description="이 길 끝에 처음 닿는 단계(1 높음, 2 중간, 3 낮음)", ge=1, le=3
+        ),
+    ]
+    remaining_m: Annotated[
+        float,
+        Field(
+            description="가장 넓은 단계(3) 기준으로 이 길 끝에서 더 걸을 수 있는 거리(m)",
+            ge=0.0,
+        ),
+    ]
+
+
 class Case(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -2471,6 +2458,49 @@ class CasePage(BaseModel):
     items: list[Case]
     next_cursor: str | None
     has_more: bool
+
+
+class SearchArea(BaseModel):
+    """
+    단계 1/2/3 각각 1개, 폴리곤 중첩 정책은 설정 참조. 계산 불가/입력 미확정은 409, 빈 도형을 부재나 안전 지역으로 해석하지 않음.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    case_id: Annotated[int, Field(ge=1, le=2147483647)]
+    case_version: Annotated[int, Field(ge=1)]
+    calculated_at: Annotated[
+        AwareDatetime,
+        Field(
+            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
+        ),
+    ]
+    as_of: Annotated[
+        AwareDatetime,
+        Field(
+            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
+        ),
+    ]
+    basis_decision_id: BasisDecisionId | None
+    basis_location: GeoPoint
+    basis_observed_at: Annotated[
+        AwareDatetime,
+        Field(
+            description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
+        ),
+    ]
+    walking_speed_mps: Annotated[float, Field(gt=0.0)]
+    levels: Annotated[list[AreaLevel], Field(max_length=3, min_length=3)]
+    hazard_overlaps: list[HazardOverlap]
+    priority_areas: list[PriorityArea]
+    warnings: list[Warning]
+    data_edges: Annotated[
+        list[AreaDataEdge],
+        Field(
+            description="범위가 닿은 '이 너머 길 정보 없음' 지점. 있으면 warnings에 ROUTE_DATA_EDGE도 붙는다. 길 지도가 없으면 빈 배열."
+        ),
+    ]
 
 
 class Camera(BaseModel):

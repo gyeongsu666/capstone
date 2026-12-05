@@ -220,3 +220,24 @@ def test_all_direction_checks_both_sides_and_keeps_query_scene():
     assert before.time_feasible is True and before.available_time_s == 295.0 and "기준 4.9분 전" in before.summary
     assert query.is_query_scene is True and query.summary.startswith("기준 장면")
     assert after.available_time_s == 145.0 and not after.is_query_scene and not before.is_query_scene
+
+
+def test_area_reports_road_data_edges_outside_import_bbox_only():
+    from app.area_algo import compute_area, data_edge_nodes
+
+    g = Graph(road_mode=True, road_bbox=(33.99, 125.99, 34.01, 126.002))
+    g.nodes = {1: (126.0, 34.0), -1: (126.0013, 34.0), -2: (126.0022, 34.0), -3: (126.0013, 34.0005)}
+    g.kinds = {1: "camera", -1: "road", -2: "road", -3: "road"}
+    g.add_edge(EdgeInfo(1, 1, -1, 120.0, 120.0, 100.0, [(126.0, 34.0), (126.0013, 34.0)]))
+    g.add_edge(EdgeInfo(2, -1, -2, 80.0, 80.0, 66.0, [(126.0013, 34.0), (126.0022, 34.0)]))  # 범위(동 126.002) 밖에서 끊김
+    g.add_edge(EdgeInfo(3, -1, -3, 55.0, 55.0, 46.0, [(126.0013, 34.0), (126.0013, 34.0005)]))  # 범위 안 막다른 길
+    assert data_edge_nodes(g) == [-2]
+    assert data_edge_nodes(Graph()) == []  # 길 지도가 없으면 없음
+    dist, _ = dijkstra(g, 1)
+    res = compute_area(g, 1, g.nodes[1], dist=dist, reach_m=300.0, extra_m=0.0, ratios=[0.5, 0.8, 1.0], buffer_m=10.0,
+                       elapsed_s=250.0, hazards=[], edge_nodes=data_edge_nodes(g))
+    # 200m 지점: 1단계(150m)에는 못 닿고 2단계(240m)부터 닿음, 3단계(300m) 기준 100m 남음
+    assert res.data_edges == [{"location": {"type": "Point", "coordinates": [126.0022, 34.0]}, "level": 2, "remaining_m": 100.0}]
+    short = compute_area(g, 1, g.nodes[1], dist=dist, reach_m=150.0, extra_m=0.0, ratios=[0.5, 0.8, 1.0], buffer_m=10.0,
+                         elapsed_s=125.0, hazards=[], edge_nodes=[-2])
+    assert short.data_edges == []

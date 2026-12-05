@@ -17,7 +17,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.geo import as_geojson, haversine_m, lon_lat, parse_geojson
-from app.models import Camera, Node, RoadEdge, RoadNode, RouteEdge
+from app.models import Camera, Node, RoadEdge, RoadNode, RouteEdge, SystemSettings
 
 INF = float("inf")
 WALK_SPEED_MPS = 1.2  # 길 지도 구간의 duration_s(참고값). 검색·범위는 사건 보행 속도로 다시 계산한다
@@ -46,6 +46,7 @@ class Graph:
     road_mode: bool = False
     unattached: list[int] = field(default_factory=list)  # 길 지도 방식에서 길과 너무 멀어 못 붙인 노드
     spurs: set[int] = field(default_factory=set)  # 카메라 → 길 위 점 연결선(다른 카메라가 여기에 붙지 않게)
+    road_bbox: tuple[float, float, float, float] | None = None  # 길 지도를 가져온 범위(남, 서, 북, 동)
     _next_virtual: int = -1_000_000_000
 
     def add_edge(self, e: EdgeInfo) -> None:
@@ -91,6 +92,7 @@ def load_graph(db: Session, case_id: int | None = None) -> Graph:
     if roads:
         g.road_mode = True
         point_nodes = list(g.nodes)
+        g.road_bbox = road_bbox(db, [g.nodes[n] for n in point_nodes])
         for rid, lon, lat in db.execute(select(RoadNode.id, RoadNode.lon, RoadNode.lat)).all():
             g.nodes[-rid], g.kinds[-rid] = (float(lon), float(lat)), "road"
         for rid, a, b, d, coords in roads:
@@ -111,6 +113,17 @@ def load_graph(db: Session, case_id: int | None = None) -> Graph:
         g.add_edge(EdgeInfo(e.id, e.from_node_id, e.to_node_id, float(e.distance_m), float(e.distance_m) * float(e.correction_factor),
                             float(e.duration_s), coords))
     return g
+
+
+def road_bbox(db: Session, points: list[tuple[float, float]]) -> tuple[float, float, float, float] | None:
+    """길 지도를 가져온 범위. 저장된 값이 없으면(0005 이전에 가져온 길 지도) 가져오기 기본값과 같은 범위
+    (카메라·보조지점 + 400m)로 본다."""
+    from app.osm_import import DEFAULT_MARGIN_M, bbox_around
+
+    saved = db.scalar(select(SystemSettings.road_map_bbox).where(SystemSettings.id == 1))
+    if saved and len(saved) == 4:
+        return tuple(float(v) for v in saved)
+    return bbox_around(points, DEFAULT_MARGIN_M) if points else None
 
 
 def _local_xy(origin: tuple[float, float]):

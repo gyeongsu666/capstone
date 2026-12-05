@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app import schemas_gen as S
 from app import tracking_common as tc
-from app.area_algo import Hazard, compute_area, penalized_distances
+from app.area_algo import Hazard, compute_area, data_edge_nodes, penalized_distances
 from app.auth import AuthContext, load_case, require_user, utcnow
 from app.db import get_db
 from app.errors import ApiError
@@ -101,7 +101,7 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
                for z, gj in db.execute(select(HazardZone, as_geojson(HazardZone.area)).order_by(HazardZone.id)).all()]
     result = compute_area(graph, node_id, lon_lat(location), dist=pdist, reach_m=elapsed * speed, extra_m=extra_m,
                           ratios=ratios, buffer_m=settings.area_buffer_m, elapsed_s=elapsed, hazards=hazards,
-                          exit_known=exit_node is not None)
+                          exit_known=exit_node is not None, edge_nodes=data_edge_nodes(graph))
 
     warnings = []
     if graph.needs_manual:
@@ -111,12 +111,16 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
         names = dict(db.execute(select(Node.id, Node.name).where(Node.id.in_(silent))).all())
         warnings.append({"code": "ABSENCE_APPLIED", "message": f"{', '.join(sorted(names.values()))}에 나타나지 않아 그 너머 범위를 낮췄어요.",
                          "related_video_ids": []})
+    if result.data_edges:
+        warnings.append({"code": "ROUTE_DATA_EDGE",
+                         "message": f"길 지도가 끝나는 곳 {len(result.data_edges)}군데까지 닿았어요. 그 너머는 길 정보가 없어 범위에 넣지 못했어요.",
+                         "related_video_ids": []})
     if elapsed > LONG_ELAPSED_S:
         warnings.append({"code": "ELAPSED_LONG", "message": "마지막 목격 뒤 오래 지나 범위가 넓어요.", "related_video_ids": []})
     return dump(S.SearchArea, {
         "case_id": case.id, "case_version": case.version, "calculated_at": utcnow(), "as_of": now,
         "basis_decision_id": str(basis.id) if basis else None, "basis_location": location, "basis_observed_at": basis_time,
         "walking_speed_mps": speed, "levels": result.levels, "hazard_overlaps": result.hazard_overlaps,
-        "priority_areas": result.priority_areas, "warnings": warnings,
+        "priority_areas": result.priority_areas, "data_edges": result.data_edges, "warnings": warnings,
     })
 

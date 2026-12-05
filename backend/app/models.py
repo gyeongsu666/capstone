@@ -629,6 +629,7 @@ class SystemSettings(Base):
     area_level_ratios: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     area_buffer_m: Mapped[float | None] = mapped_column(Float(24))
     max_upload_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    road_map_bbox: Mapped[list | None] = mapped_column(JSONB)  # OSM 길 지도를 가져온 범위 [남, 서, 북, 동](0005)
     version: Mapped[int] = version_col()
     updated_at: Mapped[datetime] = ts(default=True)
     updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))

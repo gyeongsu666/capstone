@@ -4,6 +4,8 @@
 2. 기준 노드에서 도보 그래프 최단 유효 거리 → 간선마다 양 끝에서 남은 거리만큼 경로선을 잘라 모은다(길을 따라 퍼짐, 동심원 아님)
 3. 이탈 방향이 아닌 쪽, 찍혔어야 할 카메라에 나타나지 않은 쪽 너머는 거리를 늘려(벌점) 단계를 낮춘다
 4. 모은 선을 area_buffer_m만큼 버퍼·합집합 → 단계별 면. 위험 지역과 겹침 판정, 우선 구역 순위
+5. 길 지도를 가져온 범위 밖의 막다른 길 끝(그 너머 길을 안 가져와서 끊긴 곳)에 닿고도 거리가 남으면
+   data_edges로 알려 준다(그 너머는 범위에 넣지 않는다). 범위 안의 막다른 길(건물 앞 등)은 실제 끝이라 알리지 않는다
 좌표는 기준점 주변 평면(m)으로 바꿔 계산하고 다시 경위도로 돌린다(캠퍼스 규모라 오차가 작다).
 """
 import math
@@ -72,6 +74,21 @@ def reachable_lines(g: Graph, dist: dict[int, float], budget: float, fwd: Callab
     return pieces
 
 
+def data_edge_nodes(g: Graph) -> list[int]:
+    """길 지도를 가져온 범위 밖에 있는 막다른 길 끝. 그 너머 길을 안 가져와서 끊긴 곳이다."""
+    if not g.road_mode or g.road_bbox is None:
+        return []
+    s, w, n, e = g.road_bbox
+    out = []
+    for nid, kind in g.kinds.items():
+        if kind != "road" or len(g.adj.get(nid, [])) != 1:
+            continue
+        lon, lat = g.nodes[nid]
+        if not (s <= lat <= n and w <= lon <= e):
+            out.append(nid)
+    return sorted(out)
+
+
 def to_geojson(geom, inv: Callable) -> dict | None:
     if geom is None or geom.is_empty:
         return None
@@ -108,12 +125,13 @@ class AreaResult:
     levels: list[dict] = field(default_factory=list)
     hazard_overlaps: list[dict] = field(default_factory=list)
     priority_areas: list[dict] = field(default_factory=list)
+    data_edges: list[dict] = field(default_factory=list)
 
 
 def compute_area(
     g: Graph, basis_node: int, basis_point: tuple[float, float], *,
     dist: dict[int, float], reach_m: float, extra_m: float, ratios: list[float], buffer_m: float,
-    elapsed_s: float, hazards: list[Hazard], exit_known: bool = False,
+    elapsed_s: float, hazards: list[Hazard], exit_known: bool = False, edge_nodes: list[int] = (),
 ) -> AreaResult:
     fwd, inv = projector(*basis_point)
     start = Point(fwd(*basis_point))
@@ -126,6 +144,19 @@ def compute_area(
         level_shapes.append(geom)
         result.levels.append({"level": k, "label": LEVEL_LABELS[k], "geometry": to_geojson(geom, inv),
                               "max_travel_time_s": round(elapsed_s * ratio, 1)})
+
+    # 길 정보가 끝나는 곳: 처음 닿는 단계와, 가장 넓은 단계 기준 남은 거리
+    budgets = [max(0.0, reach_m * ratio - extra_m) for ratio in ratios]
+    edges = []
+    for nid in edge_nodes:
+        d = dist.get(nid, math.inf)
+        level = next((k for k, b in enumerate(budgets, 1) if d < b), None)
+        if level is None:
+            continue
+        lon, lat = g.nodes[nid]
+        edges.append({"location": {"type": "Point", "coordinates": [round(lon, 7), round(lat, 7)]},
+                      "level": level, "remaining_m": round(budgets[-1] - d, 1)})
+    result.data_edges = sorted(edges, key=lambda x: (x["level"], -x["remaining_m"]))
 
     overlaps = []
     for h in hazards:

@@ -1,4 +1,8 @@
 """OSM 길 지도: 가져오기(교차점·구간), 카메라 붙이기, 길 지도 방식 그래프(DB)."""
+import json
+import os
+import tempfile
+
 import pytest
 
 from app.osm_import import build_road_graph, walkable
@@ -129,3 +133,20 @@ def _road_mode_flow(db):
     # 직통 5m 구간 대신 길(가로 길 → 교차점 → 세로 길)로 간다
     assert path[0] == a.id and path[-1] == b.id and len(path) >= 3
     assert 150 < dist[b.id] < 200
+
+    # 가져온 범위: 저장 전에는 가져오기 기본값(카메라 + 400m), import_osm이 저장하면 그 값
+    from app.models import SystemSettings
+    from app.osm_import import import_osm
+    assert g.road_bbox is not None and g.road_bbox[0] < LAT0 < g.road_bbox[2]
+    if db.get(SystemSettings, 1) is None:
+        db.add(SystemSettings(id=1))
+        db.flush()
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+        json.dump(osm(WAYS, NODES), f)
+    try:
+        import_osm(db, bbox=(33.999, 125.999, 34.0011, 126.0021), file=f.name)
+    finally:
+        os.unlink(f.name)
+    db.flush()
+    assert db.get(SystemSettings, 1).road_map_bbox == [33.999, 125.999, 34.0011, 126.0021]
+    assert load_graph(db).road_bbox == (33.999, 125.999, 34.0011, 126.0021)

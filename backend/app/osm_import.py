@@ -29,6 +29,7 @@ WALKABLE = {
 }
 BLOCKED_ACCESS = {"no", "private"}
 MIN_COMPONENT_M = 200.0
+DEFAULT_MARGIN_M = 400.0  # 범위를 안 주면 카메라·보조지점 바깥으로 이만큼
 
 
 @dataclass
@@ -165,7 +166,7 @@ def write_road_graph(db, data: RoadGraphData) -> dict:
             "components": data.components}
 
 
-def import_osm(db, *, bbox: tuple[float, float, float, float] | None = None, margin_m: float = 400,
+def import_osm(db, *, bbox: tuple[float, float, float, float] | None = None, margin_m: float = DEFAULT_MARGIN_M,
                file: str | None = None) -> dict:
     """범위를 안 주면 전역 카메라·보조지점을 감싸는 범위 + margin_m."""
     from app.geo import as_geojson, lon_lat, parse_geojson
@@ -185,4 +186,9 @@ def import_osm(db, *, bbox: tuple[float, float, float, float] | None = None, mar
     if not data.edges:
         raise ValueError("범위 안에 걸을 수 있는 길이 없어요.")
     stats = write_road_graph(db, data)
+    from app.models import SystemSettings
+
+    settings = db.get(SystemSettings, 1)
+    if settings is not None:  # 범위 계산에서 '이 너머 길 정보 없음' 길 끝을 찾을 때 쓴다
+        settings.road_map_bbox = [round(v, 7) for v in bbox]
     return {**stats, "bbox": [round(v, 6) for v in bbox]}
