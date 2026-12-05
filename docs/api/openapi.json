@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.8.0",
-    "description": "LEFT(구 ReFind) API 계약 1.8.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을, 1.6.0은 모든 시간대 검색(direction=all)과 기준 장면 표시를, 1.7.0은 범위의 '길 정보 끝' 지점을, 1.8.0은 안 찍힌 카메라로 범위 좁히기를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
+    "version": "1.8.1",
+    "description": "LEFT(구 ReFind) API 계약 1.8.1. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을, 1.6.0은 모든 시간대 검색(direction=all)과 기준 장면 표시를, 1.7.0은 범위의 '길 정보 끝' 지점을, 1.8.0은 안 찍힌 카메라로 범위 좁히기를, 1.8.1은 카메라 시계 오차 여유(60초)를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
     {
@@ -28759,7 +28759,7 @@
           "summary"
         ],
         "additionalProperties": false,
-        "description": "R5 포함 규칙. 모든 후보는 사건 similarity_threshold 이상. time_feasible=true: 기본 기준 이상이면 포함. time_feasible=false: out_of_filter_threshold가 있고 similarity >= max(similarity_threshold, out_of_filter_threshold)일 때만 포함, TIME_REVIEW_REQUIRED. time_feasible=null(경로를 찾지 못해 판정 불가): 기본 기준 이상이면 포함, MANUAL_REVIEW_REQUIRED와 ROUTE_UNKNOWN. 시간 조건은 최대 보행 속도 기반 최소 이동 시간으로 판단한다(고정 여유 시간·확인 요청 기준 없음). 방향 불일치 등은 전용 코드 없이 순위와 summary에만 반영한다."
+        "description": "R5 포함 규칙. 모든 후보는 사건 similarity_threshold 이상. time_feasible=true: 기본 기준 이상이면 포함. time_feasible=false: out_of_filter_threshold가 있고 similarity >= max(similarity_threshold, out_of_filter_threshold)일 때만 포함, TIME_REVIEW_REQUIRED. time_feasible=null(경로를 찾지 못해 판정 불가): 기본 기준 이상이면 포함, MANUAL_REVIEW_REQUIRED와 ROUTE_UNKNOWN. 시간 조건은 최대 보행 속도 기반 최소 이동 시간으로 판단한다. 단, 모자란 시간이 60초 이하면 카메라 시계 오차일 수 있어 예외 기준 없이도 포함한다(TIME_REVIEW_REQUIRED, summary에 '카메라 시계 오차일 수 있음'). 방향 불일치 등은 전용 코드 없이 순위와 summary에만 반영한다."
       },
       "Candidate": {
         "type": "object",
@@ -32898,6 +32898,14 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.8.1",
+      "date": "2026-12-05",
+      "changes": [
+        "R5: 최소 이동 시간보다 60초 이하로 빨리 나타난 후보는 카메라 시계 오차일 수 있어 out_of_filter_threshold 없이도 포함(TIME_REVIEW_REQUIRED, 감점 그대로)",
+        "그런 후보의 summary에 'N초 차이라 카메라 시계 오차일 수 있음'을 붙임. 스키마 모양은 그대로(설명만 바뀜)"
+      ]
+    },
     {
       "version": "1.8.0",
       "date": "2026-12-05",
