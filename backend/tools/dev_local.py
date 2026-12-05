@@ -98,8 +98,9 @@ def seed(raw_uri: str) -> None:
     from pg_stub import without_postgis
 
     sql = (ROOT / "alembic/versions/0001_initial.sql").read_text(encoding="utf-8")
+    roads = (ROOT / "alembic/versions/0002_road_graph.sql").read_text(encoding="utf-8")
     with psycopg.connect(raw_uri, autocommit=True) as conn:
-        conn.execute(without_postgis(sql))
+        conn.execute(without_postgis(sql) + "\n" + roads)
 
     from app.db import session_scope
     from app.geo import haversine_m

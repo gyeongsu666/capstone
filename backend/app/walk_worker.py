@@ -9,7 +9,7 @@ from app.auth import utcnow
 from app.config import get_settings
 from app.db import session_scope
 from app.geo import as_geojson, haversine_m, lon_lat, parse_geojson
-from app.models import Case, Node, RouteEdge, Task
+from app.models import Case, Node, RoadEdge, RouteEdge, Task
 from app.walk_route import find_route
 
 
@@ -73,6 +73,15 @@ def _recalculate(task_id: str, node_ids: list[int] | None, edge_ids: list[int] |
             edge_pairs = [(a, b) for a, b in db.execute(select(RouteEdge.from_node_id, RouteEdge.to_node_id)
                                                         .where(RouteEdge.id.in_(edge_ids))).all()]
         existing = {(e.from_node_id, e.to_node_id): (e.source, e.id) for e in db.scalars(select(RouteEdge)).all()}
+    with session_scope() as db:
+        road_mode = db.scalar(select(RoadEdge.id).limit(1)) is not None
+    if road_mode and not edge_ids:
+        # 길 지도가 있으면 카메라 쌍 직통 경로를 쓰지 않는다(카메라는 계산할 때 길에 붙는다) → 계산할 것이 없다
+        with session_scope() as db:
+            db.execute(update(Task).where(Task.id == tid).values(
+                status="done", stage="done", progress=100, updated_at=utcnow(),
+                result={"route_edge_count": 0, "road_graph": True}))
+        return {"computed": 0, "failed": 0, "road_graph": True}
     pairs = pairs_to_compute(nodes, node_ids=node_ids, edge_pairs=edge_pairs)
     computed = failed = 0
     with httpx.Client() as client:

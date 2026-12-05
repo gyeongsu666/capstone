@@ -51,7 +51,8 @@ def schema_sql_for_test() -> str:
     from pg_stub import without_postgis
 
     sql = SCHEMA_SQL.read_text(encoding="utf-8")
-    return sql if HAS_POSTGIS else without_postgis(sql)
+    sql = sql if HAS_POSTGIS else without_postgis(sql)
+    return sql + "\n" + (ROOT / "alembic/versions/0002_road_graph.sql").read_text(encoding="utf-8")
 
 
 def pytest_configure(config):
@@ -79,7 +80,7 @@ def schema():
 TABLES = [
     "search_candidates", "decisions", "watch_alerts", "tasks", "search_runs", "case_assignees",
     "tracklet_embeddings", "cases", "tracklets", "videos", "sessions", "route_edges",
-    "idempotency_keys", "cameras", "audit_logs", "users", "nodes", "hazard_zones",
+    "idempotency_keys", "cameras", "audit_logs", "users", "nodes", "hazard_zones", "road_edges", "road_nodes",
 ]
 
 

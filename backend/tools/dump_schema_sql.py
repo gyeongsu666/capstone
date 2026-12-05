@@ -29,11 +29,15 @@ INSERT INTO retention_policy (id) VALUES (1);
 """
 
 
+# 0001 이후 마이그레이션이 만든 테이블(각 마이그레이션의 .sql에 있다). 0001 출력에서는 뺀다
+LATER_TABLES = {"road_nodes", "road_edges"}  # 0002_road_graph
+
+
 def render() -> str:
     # named 파라미터 방식이면 CHECK 안의 % 를 %% 로 바꾸지 않는다
     dialect = postgresql.dialect(paramstyle="named")
     parts = [HEADER]
-    tables = Base.metadata.sorted_tables
+    tables = [t for t in Base.metadata.sorted_tables if t.name not in LATER_TABLES]
     for table in tables:
         parts.append(str(CreateTable(table).compile(dialect=dialect)).strip() + ";")
         for index in sorted(table.indexes, key=lambda i: i.name):

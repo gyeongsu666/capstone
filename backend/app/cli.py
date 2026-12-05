@@ -3,6 +3,9 @@
   create-admin <아이디> <이름>   첫 관리자 계정 생성. 임시 비밀번호를 한 번만 출력한다
   seed-demo-settings             시연용 임시 설정값 입력(팀 확정값이 아님, 비어 있을 때만)
   check-workers                  CPU·GPU 워커 왕복 확인
+  import-osm [--bbox 남,서,북,동] [--margin 400] [--file x.json]
+                                 OpenStreetMap 길 지도 가져오기(범위를 안 주면 카메라 주변 + 여유 m).
+                                 가져오면 도보 그래프가 길 지도 방식으로 바뀐다(카메라 쌍 직통 경로는 안 씀)
 """
 import argparse
 import sys
@@ -90,6 +93,29 @@ def check_workers(timeout: float) -> int:
     return 1 if failed else 0
 
 
+def import_osm_cmd(bbox: str | None, margin: float, file: str | None) -> int:
+    from app.osm_import import import_osm
+
+    box = None
+    if bbox:
+        try:
+            box = tuple(float(v) for v in bbox.split(","))
+            assert len(box) == 4 and box[0] < box[2] and box[1] < box[3]
+        except (ValueError, AssertionError):
+            print("--bbox는 남,서,북,동(위도,경도,위도,경도) 숫자 4개예요.", file=sys.stderr)
+            return 2
+    try:
+        with session_scope() as db:
+            stats = import_osm(db, bbox=box, margin_m=margin, file=file)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(f"길 지도를 가져왔습니다: 교차점 {stats['nodes']}개, 구간 {stats['edges']}개, 총 {stats['total_m']}m"
+          f", 덩어리 {stats['components']}개(짧은 조각 구간 {stats['dropped_edges']}개 제외), 범위 {stats['bbox']}")
+    print("데이터 © OpenStreetMap contributors (ODbL)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -99,11 +125,17 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("seed-demo-settings")
     w = sub.add_parser("check-workers")
     w.add_argument("--timeout", type=float, default=30)
+    o = sub.add_parser("import-osm")
+    o.add_argument("--bbox")
+    o.add_argument("--margin", type=float, default=400)
+    o.add_argument("--file")
     args = parser.parse_args(argv)
     if args.command == "create-admin":
         return create_admin(args.username, args.display_name)
     if args.command == "seed-demo-settings":
         return seed_demo_settings()
+    if args.command == "import-osm":
+        return import_osm_cmd(args.bbox, args.margin, args.file)
     return check_workers(args.timeout)
 
 

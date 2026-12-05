@@ -12,7 +12,8 @@ def test_twenty_tables_and_names():
     from app.models import Base
 
     names = set(Base.metadata.tables)
-    assert len(names) == 20
+    assert len(names) == 22  # 0001의 20개 + 0002 길 지도(road_nodes, road_edges)
+    assert {"road_nodes", "road_edges"} <= names
     # 모델 브랜치의 기존 11개 테이블 이름을 유지한다
     assert {
         "nodes", "cameras", "route_edges", "hazard_zones", "videos", "tracklets",

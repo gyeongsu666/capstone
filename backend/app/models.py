@@ -125,6 +125,34 @@ class Camera(Base):
     )
 
 
+class RoadNode(Base):
+    """OpenStreetMap 길 지도의 교차점·끝점(마이그레이션 0002). 카메라는 계산할 때 가장 가까운 길에 붙인다."""
+
+    __tablename__ = "road_nodes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    osm_node_id: Mapped[int | None] = mapped_column(BigInteger)
+    lon: Mapped[float] = mapped_column(Float(53), nullable=False)
+    lat: Mapped[float] = mapped_column(Float(53), nullable=False)
+    source: Mapped[str] = mapped_column(String(10), nullable=False, server_default="osm")
+    created_at: Mapped[datetime] = ts(default=True)
+
+
+class RoadEdge(Base):
+    """길 지도의 구간(무방향). coords는 [[경도, 위도], ...]로 from → to 순서."""
+
+    __tablename__ = "road_edges"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    from_road_node_id: Mapped[int] = mapped_column(ForeignKey("road_nodes.id", ondelete="CASCADE"), nullable=False)
+    to_road_node_id: Mapped[int] = mapped_column(ForeignKey("road_nodes.id", ondelete="CASCADE"), nullable=False)
+    osm_way_id: Mapped[int | None] = mapped_column(BigInteger)
+    highway: Mapped[str | None] = mapped_column(String(30))
+    name: Mapped[str | None] = mapped_column(String(200))
+    distance_m: Mapped[float] = mapped_column(Float(24), nullable=False)
+    coords: Mapped[list] = mapped_column(JSONB, nullable=False)
+    source: Mapped[str] = mapped_column(String(10), nullable=False, server_default="osm")
+    created_at: Mapped[datetime] = ts(default=True)
+
+
 class RouteEdge(Base):
     """노드 쌍의 도보 경로(무방향, from < to). 검색의 유효 거리 = distance_m × correction_factor."""
 
