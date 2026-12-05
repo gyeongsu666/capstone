@@ -163,6 +163,14 @@ export const fromServerCamera = (c: S['Camera'], source: CameraView['source']): 
     analyzed: true,
     videoCount: null,
     hasStream: c.has_stream,
+    liveVideo: c.live_video
+      ? {
+          startsAt: c.live_video.starts_at,
+          endsAt: c.live_video.ends_at,
+          durationS: c.live_video.duration_s,
+          playbackUrl: c.live_video.playback_url,
+        }
+      : null,
     version: c.version,
   };
 };

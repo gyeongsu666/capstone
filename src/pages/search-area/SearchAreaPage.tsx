@@ -16,13 +16,14 @@ import {
   useWatch,
 } from '@/api/search';
 import { useRoute, useSceneDetail } from '@/api/tracking';
-import type { AlertView, AreaLevelView, WatchStatusView } from '@/api/view';
+import type { AlertView, AreaLevelView, WatchCameraStatusView, WatchStatusView } from '@/api/view';
 import { MapFrame } from '@/app/layout/frames';
 import { PageHeader } from '@/app/layout/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
 import { LiveAlertCard } from '@/components/LiveAlertCard';
 import { SceneThumbnail } from '@/components/SceneThumbnail';
 import { VideoPlayerModal } from '@/components/VideoPlayer';
+import { LiveFeeds } from '@/pages/search-area/LiveFeeds';
 import {
   CameraLayer,
   DangerZoneLayer,
@@ -52,6 +53,9 @@ const WATCH_STATUS: Record<WatchStatusView, { text: string; badge: BadgeProps['s
   blocked: { text: '시작할 수 없음', badge: 'error' },
   unknown: { text: '상태 알 수 없음', badge: 'default' },
 };
+
+/** 장애로 보지 않는 카메라 상태(waiting·ended는 시연용 실시간 영상의 시작 전·끝) */
+const CAMERA_OK = new Set<WatchCameraStatusView>(['watching', 'starting', 'waiting', 'ended']);
 
 type LayerKey = 'area' | 'danger' | 'route' | 'camera';
 const OPTIONS: LayerOption<LayerKey>[] = [
@@ -336,6 +340,8 @@ export function SearchAreaPage() {
               </Card>
             )}
 
+            <LiveFeeds cameras={cameras} />
+
             <Card
               size="small"
               title="실시간 감시"
@@ -345,12 +351,10 @@ export function SearchAreaPage() {
                 <div className="num" style={{ fontSize: 13, marginBottom: 12 }}>
                   카메라 {watch.watchingCount}/{watch.cameras.length}대 감시 중 ·{' '}
                   {formatTime(watch.updatedAt)}부터
-                  {watch.cameras.some(
-                    (c) => c.status !== 'watching' && c.status !== 'starting',
-                  ) && (
+                  {watch.cameras.some((c) => !CAMERA_OK.has(c.status)) && (
                     <div style={{ fontSize: 12, color: statusColor.pending, marginTop: 4 }}>
                       {watch.cameras
-                        .filter((c) => c.status !== 'watching' && c.status !== 'starting')
+                        .filter((c) => !CAMERA_OK.has(c.status))
                         .map((c) => {
                           const cam = findCamera(cameras, c.cameraId);
                           return `${cam?.code ?? c.cameraId} ${c.reason ?? c.status}`;

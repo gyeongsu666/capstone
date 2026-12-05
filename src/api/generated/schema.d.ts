@@ -1086,6 +1086,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cameras/{node_id}/live-video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 시연용 실시간 영상 올리기
+         * @description 영상을 starts_at부터 실시간 카메라처럼 재생한다. 그 전에는 대기, 끝나면 멈춘다(반복 없음). 시연용. 감시 워커에 바로 알린다.
+         */
+        put: operations["put_live_video"];
+        post?: never;
+        /**
+         * 시연용 실시간 영상 지우기
+         * @description 영상 파일을 지우고 감시 대상에서 뺀다(스트림 주소가 없으면).
+         */
+        delete: operations["delete_live_video"];
+        options?: never;
+        head?: never;
+        /**
+         * 시연용 실시간 영상 시작 시각 바꾸기
+         * @description 영상은 그대로 두고 시작 시각만 바꾼다. 감시 워커가 새 시각으로 다시 시작한다.
+         */
+        patch: operations["patch_live_video"];
+        trace?: never;
+    };
+    "/api/cameras/{node_id}/live-video/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 시연용 실시간 영상(MP4)
+         * @description 로그인한 사용자 누구나. Range 요청을 받는다. 화면은 (지금 - starts_at) 위치를 재생한다.
+         */
+        get: operations["stream_live_video"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1932,13 +1980,13 @@ export interface components {
             priority_areas: components["schemas"]["PriorityArea"][];
             warnings: components["schemas"]["Warning"][];
         };
-        /** @description 캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분. */
+        /** @description 캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분. 시연용 실시간 영상은 시작 전 waiting(LIVE_NOT_STARTED), 끝난 뒤 ended(LIVE_ENDED). 둘은 장애가 아니라 전체 상태 watching에 포함된다. */
         WatchCameraStatus: {
             camera_id: number;
             stream_session_id: string | null;
             seq: number;
             /** @enum {string} */
-            status: "starting" | "watching" | "reconnecting" | "stopped" | "failed" | "unknown";
+            status: "starting" | "watching" | "reconnecting" | "stopped" | "failed" | "unknown" | "waiting" | "ended";
             heartbeat_at: string | null;
             last_frame_at: string | null;
             reason_code: string | null;
@@ -2034,6 +2082,7 @@ export interface components {
             direction_deg: number | null;
             field_of_view_deg: number | null;
             edge_node_map: components["schemas"]["EdgeNodeMap"] | null;
+            /** @description 스트림 주소나 시연용 실시간 영상이 있으면 true(감시 대상). 주소는 응답에 넣지 않는다. */
             has_stream: boolean;
             version: number;
             /**
@@ -2046,6 +2095,7 @@ export interface components {
              * @description 시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422.
              */
             updated_at: string;
+            live_video: components["schemas"]["CameraLiveVideo"] | null;
         };
         CameraCreated: {
             camera: components["schemas"]["Camera"];
@@ -2411,6 +2461,31 @@ export interface components {
              * @description 새 사건의 마지막 목격 시각 추천값(가장 이른 영상 시작)
              */
             suggested_last_seen_at: string;
+        };
+        /** @description 시연용 실시간 영상. starts_at 전에는 감시 대기, 그 뒤로는 (지금 - starts_at) 위치를 실시간 속도로 감시하고, ends_at에 멈춘다(반복 없음). 화면은 같은 위치를 재생해 실시간 카메라처럼 보여 준다. */
+        CameraLiveVideo: {
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            duration_s: number;
+            playback_url: string;
+        };
+        /** @description mp4·mov·avi·mkv. 서버가 브라우저용 H.264 MP4로 바꿔 저장한다(감시 워커와 화면이 같은 파일을 쓴다). 크기 제한은 영상 업로드와 같다(system_settings.max_upload_bytes). */
+        LiveVideoUpload: {
+            /** Format: binary */
+            file: string;
+            /**
+             * Format: date-time
+             * @description 실시간 재생을 시작할 시각. 시간대 필수.
+             */
+            starts_at: string;
+            expected_version: number;
+        };
+        LiveVideoPatch: {
+            /** Format: date-time */
+            starts_at: string;
+            expected_version: number;
         };
     };
     responses: never;
@@ -12159,6 +12234,600 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_live_video: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다. */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                node_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["LiveVideoUpload"];
+            };
+        };
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Camera"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VERSION_CONFLICT */
+            409: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: FILE_TOO_LARGE */
+            413: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR, UNSUPPORTED_VIDEO_FORMAT, VIDEO_PROBE_FAILED, VIDEO_TRANSCODE_FAILED */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_live_video: {
+        parameters: {
+            query: {
+                expected_version: number;
+            };
+            header: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다. */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                node_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Camera"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VERSION_CONFLICT */
+            409: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    patch_live_video: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다. */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                node_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveVideoPatch"];
+            };
+        };
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Camera"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VERSION_CONFLICT, LIVE_VIDEO_NOT_SET */
+            409: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR, INVALID_GEOMETRY, INVALID_NODE_REFERENCE, INVALID_STREAM_URL */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    stream_live_video: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 단일 바이트 범위만 지원. 초 단위가 아님. */
+                Range?: string;
+            };
+            path: {
+                node_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Content-Length"?: number;
+                    "Accept-Ranges"?: "bytes";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": components["schemas"]["BinaryMedia"];
+                };
+            };
+            /** @description 부분 바이트 영상 */
+            206: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Accept-Ranges"?: "bytes";
+                    "Content-Length"?: number;
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": components["schemas"]["BinaryMedia"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND, MEDIA_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: RANGE_NOT_SATISFIABLE */
+            416: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
                 };
             };
         };

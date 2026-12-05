@@ -17,6 +17,7 @@ import { useCreateCamera, useDeleteCamera, useUpdateCamera, type CameraInput } f
 import { isApiError } from '@/api/client';
 import type { CameraView, LatLngView } from '@/api/view';
 import { CameraVideos } from '@/pages/admin/camera-map/CameraVideos';
+import { LiveVideoSection } from '@/pages/admin/camera-map/LiveVideoSection';
 
 interface CameraPanelProps {
   /** 고친 카메라. null이면 새 카메라 */
@@ -162,6 +163,12 @@ export function CameraPanel({
           <InputNumber min={10} max={180} suffix="°" style={{ width: 110 }} />
         </Form.Item>
         {!isNew && <CameraVideos cameraId={camera.cameraId ?? camera.id} />}
+        {!isNew && camera.kind === 'camera' && <LiveVideoSection camera={camera} />}
+        {isNew && (
+          <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginBottom: 12 }}>
+            시연용 실시간 영상은 카메라를 등록한 뒤 올릴 수 있어요.
+          </div>
+        )}
         {error && (
           <Alert
             type="error"

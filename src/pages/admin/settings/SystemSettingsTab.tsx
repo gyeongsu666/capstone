@@ -1,5 +1,17 @@
 import { useEffect } from 'react';
-import { Alert, App, Button, Card, Col, Form, InputNumber, Row, Space, Spin } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Col,
+  Form,
+  InputNumber,
+  Row,
+  Space,
+  Spin,
+  Typography,
+} from 'antd';
 import { useSaveSettings, useSettingsForm, type SettingsFormInput } from '@/api/admin';
 import { isApiError } from '@/api/client';
 import type { PersonTypeView } from '@/api/view';
@@ -63,17 +75,19 @@ export function SystemSettingsTab() {
         )
       }
     >
-      <Alert
-        type={missing ? 'warning' : 'info'}
-        showIcon
-        style={{ marginBottom: 16 }}
-        message={
-          missing
-            ? '아직 정하지 않은 값이 있어요. 모두 넣어야 사건 등록과 현재 위치 계산을 할 수 있어요.'
-            : '기준값 숫자는 팀 논의 전 임시값이에요.'
-        }
-        description={`마지막 변경: ${formatDateTime(data.updatedAt)}`}
-      />
+      {missing ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="아직 정하지 않은 값이 있어요. 모두 넣어야 사건 등록과 현재 위치 계산을 할 수 있어요."
+          description={`마지막 변경: ${formatDateTime(data.updatedAt)}`}
+        />
+      ) : (
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 16 }}>
+          마지막 변경: {formatDateTime(data.updatedAt)}
+        </Typography.Paragraph>
+      )}
       <Row gutter={16}>
         <Col span={8}>
           <Card size="small" title="보행 속도 (평소 / 최대)">

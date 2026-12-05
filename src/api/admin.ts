@@ -105,6 +105,49 @@ export function useDeleteCamera() {
   });
 }
 
+// ---------- 시연용 실시간 영상 ----------
+// 카메라에 영상을 올리고 시작 시각을 정하면 그 시각부터 실시간 카메라처럼 감시한다(시작 전 대기, 끝나면 멈춤).
+
+/** 영상 올리기(서버가 브라우저용 MP4로 바꾸느라 몇 초 걸릴 수 있다) */
+export function useUploadLiveVideo() {
+  const invalidate = useInvalidateMap();
+  return useMutation({
+    mutationFn: (v: { id: string; version: number; file: File; startsAt: string }) => {
+      const form = new FormData();
+      form.append('file', v.file);
+      form.append('starts_at', v.startsAt);
+      form.append('expected_version', String(v.version));
+      return request<S['Camera']>('PUT', `/cameras/${idServer(v.id)}/live-video`, {
+        formData: form,
+      });
+    },
+    onSuccess: invalidate,
+  });
+}
+
+/** 시작 시각만 바꾸기 */
+export function useRescheduleLiveVideo() {
+  const invalidate = useInvalidateMap();
+  return useMutation({
+    mutationFn: (v: { id: string; version: number; startsAt: string }) =>
+      request<S['Camera']>('PATCH', `/cameras/${idServer(v.id)}/live-video`, {
+        body: { starts_at: v.startsAt, expected_version: v.version } satisfies S['LiveVideoPatch'],
+      }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteLiveVideo() {
+  const invalidate = useInvalidateMap();
+  return useMutation({
+    mutationFn: (v: { id: string; version: number }) =>
+      request<S['Camera']>('DELETE', `/cameras/${idServer(v.id)}/live-video`, {
+        query: { expected_version: v.version },
+      }),
+    onSuccess: invalidate,
+  });
+}
+
 /** 도보 경로 다시 계산(수동 보정한 구간은 건드리지 않음) */
 export function useRecalculateWalkEdges() {
   return useMutation({

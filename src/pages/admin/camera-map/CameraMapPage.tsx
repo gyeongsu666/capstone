@@ -79,7 +79,11 @@ export function CameraMapPage() {
     [cameras, edges],
   );
   const draftPolygon = useMemo(() => draftToPolygon(zoneDraft), [zoneDraft]);
-  const editingCamera = cameraEdit.mode === 'edit' ? cameraEdit.camera : null;
+  // 고르는 순간의 값이 아니라 최신 목록의 값을 쓴다(시연용 영상을 올리면 버전·영상 정보가 바뀐다)
+  const editingCamera =
+    cameraEdit.mode === 'edit'
+      ? (cameras.find((c) => c.id === cameraEdit.camera.id) ?? cameraEdit.camera)
+      : null;
   const onPreview = useCallback((p: { directionDeg: number; fovDeg: number }) => setPreview(p), []);
 
   const closeCameraPanel = () => {

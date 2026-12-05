@@ -168,7 +168,16 @@ export interface CameraView {
   analyzed: boolean;
   videoCount: number | null;
   hasStream: boolean;
+  /** 시연용 실시간 영상(올린 영상을 시작 시각부터 실시간처럼 재생). 없으면 null */
+  liveVideo: LiveVideoView | null;
   version: number;
+}
+
+export interface LiveVideoView {
+  startsAt: string;
+  endsAt: string;
+  durationS: number;
+  playbackUrl: string;
 }
 
 export type DangerKindView = 'water' | 'steep_slope' | 'road' | 'construction' | 'other';
@@ -384,8 +393,9 @@ export interface SearchAreaView {
 
 export type WatchStatusView =
   'starting' | 'watching' | 'degraded' | 'stopped' | 'blocked' | 'unknown';
+/** waiting·ended는 시연용 실시간 영상의 시작 전·끝(장애 아님) */
 export type WatchCameraStatusView =
-  'starting' | 'watching' | 'reconnecting' | 'stopped' | 'failed' | 'unknown';
+  'starting' | 'watching' | 'reconnecting' | 'stopped' | 'failed' | 'unknown' | 'waiting' | 'ended';
 
 export interface WatchView {
   enabled: boolean;
