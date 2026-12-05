@@ -276,7 +276,7 @@ export function SearchAreaPage() {
           <KakaoMap
             fitTo={fitTo}
             topLeft={<LayerToggle options={OPTIONS} value={layers} onToggle={toggle} />}
-            topCenter={
+            belowTopLeft={
               liveArea && (
                 <AreaTimeline
                   basisIso={tl?.basis ?? liveArea.basisObservedAt}

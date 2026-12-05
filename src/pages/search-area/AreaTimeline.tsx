@@ -20,7 +20,7 @@ interface AreaTimelineProps {
 const minutesAfter = (basisIso: string, iso: string) =>
   Math.round((new Date(iso).getTime() - new Date(basisIso).getTime()) / 60_000);
 
-/** 지도 위쪽 가운데: ▶ | 슬라이더 | +12분 (21:58) | 지금 */
+/** 지도 왼쪽 위 레이어 토글 밑: ▶ | 슬라이더 | +12분 (21:58) | 지금 */
 export function AreaTimeline({
   basisIso,
   steps,
@@ -42,7 +42,8 @@ export function AreaTimeline({
         display: 'flex',
         alignItems: 'center',
         gap: 10,
-        width: 460,
+        width: 420,
+        maxWidth: 'calc(100vw - 48px)',
         padding: '4px 10px',
         background: '#fff',
         borderRadius: 8,

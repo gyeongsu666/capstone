@@ -22,8 +22,8 @@ interface KakaoMapProps {
   topLeft?: ReactNode;
   /** 지도 왼쪽 아래(범례) */
   bottomLeft?: ReactNode;
-  /** 지도 위쪽 가운데(범위 재생 막대) */
-  topCenter?: ReactNode;
+  /** 왼쪽 위 아래 줄(범위 재생 막대). 레이어 토글과 겹치지 않게 그 밑에 쌓는다 */
+  belowTopLeft?: ReactNode;
   onClick?: (pos: LatLngView) => void;
   style?: CSSProperties;
 }
@@ -54,7 +54,7 @@ function Notice({ title, detail }: { title: string; detail?: ReactNode }) {
 
 /** 카카오맵 래퍼: 로딩·키 없음·실패 처리, 일반/위성 전환, 지도 위 배치 칸 */
 export function KakaoMap(props: KakaoMapProps) {
-  const { topLeft, bottomLeft, topCenter, style } = props;
+  const { topLeft, bottomLeft, belowTopLeft, style } = props;
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', ...style }}>
       {KAKAO_KEY ? (
@@ -71,20 +71,21 @@ export function KakaoMap(props: KakaoMapProps) {
           }
         />
       )}
-      {topLeft && (
-        <div style={{ position: 'absolute', top: 12, left: 12, zIndex: 10 }}>{topLeft}</div>
-      )}
-      {topCenter && (
+      {(topLeft || belowTopLeft) && (
         <div
           style={{
             position: 'absolute',
             top: 12,
-            left: '50%',
-            transform: 'translateX(-50%)',
+            left: 12,
             zIndex: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'flex-start',
+            gap: 8,
           }}
         >
-          {topCenter}
+          {topLeft}
+          {belowTopLeft}
         </div>
       )}
       {bottomLeft && (
