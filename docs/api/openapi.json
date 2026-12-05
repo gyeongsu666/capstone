@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.5.0",
-    "description": "LEFT(구 ReFind) API 계약 1.5.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
+    "version": "1.6.0",
+    "description": "LEFT(구 ReFind) API 계약 1.6.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을, 1.6.0은 모든 시간대 검색(direction=all)과 기준 장면 표시를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
     {
@@ -28535,8 +28535,10 @@
             "type": "string",
             "enum": [
               "forward",
-              "backward"
-            ]
+              "backward",
+              "all"
+            ],
+            "description": "forward: 기준 이후 장면, backward: 기준 이전 장면, all: 모든 카메라·모든 시간(확정 장면이 없을 때의 첫 검색). all은 anchor_decision_id와 함께 쓸 수 없고(422), 기준은 직접 고른 장면(없으면 최초 목격)이며 결과는 장면 시작 시각 순이다."
           },
           "anchor_decision_id": {
             "anyOf": [
@@ -28809,6 +28811,10 @@
           "clip_end_s": {
             "type": "number",
             "exclusiveMinimum": 0
+          },
+          "is_query_scene": {
+            "type": "boolean",
+            "description": "사건을 만들 때 직접 고른 장면(query_source=tracklet)이면 true. 화면에 '기준 장면'으로 표시한다."
           }
         },
         "required": [
@@ -28818,7 +28824,8 @@
           "decision",
           "decision_id",
           "clip_start_s",
-          "clip_end_s"
+          "clip_end_s",
+          "is_query_scene"
         ],
         "additionalProperties": false
       },
@@ -32830,6 +32837,14 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.6.0",
+      "date": "2026-12-05",
+      "changes": [
+        "SearchRequest.direction에 all 추가: 모든 카메라·모든 시간을 검색하고 장면 시작 시각 순으로 돌려준다(기준 앞 장면은 뒤로 검색과 같은 방식으로 시간 판정)",
+        "Candidate.is_query_scene 추가(필수): 직접 고른 장면을 후보에 남기고 표시한다"
+      ]
+    },
     {
       "version": "1.5.0",
       "date": "2026-12-05",
