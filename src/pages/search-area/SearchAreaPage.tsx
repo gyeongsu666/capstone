@@ -109,6 +109,10 @@ export function SearchAreaPage() {
 
   const readOnly = !!caseView?.closed;
   const unavailable = areaUnavailableReason(areaError);
+  const absentIds = useMemo(
+    () => new Set(area?.absentCameras.map((c) => c.cameraId) ?? []),
+    [area],
+  );
 
   const routeMap = useMemo(() => toRouteMap(route, cameras), [route, cameras]);
   // 기준이 된 확정 장면(없으면 사건의 마지막 목격 위치·시각 기준)
@@ -233,7 +237,9 @@ export function SearchAreaPage() {
             )}
             {layers.danger && <DangerZoneLayer zones={zones} />}
             {layers.route && <RouteLayer route={routeMap} />}
-            {layers.camera && <CameraLayer cameras={cameras} showSectors={false} />}
+            {layers.camera && (
+              <CameraLayer cameras={cameras} showSectors={false} absentCameraIds={absentIds} />
+            )}
             {alerts.map((a) => {
               const pos = findCamera(cameras, a.cameraId)?.location;
               return pos ? (

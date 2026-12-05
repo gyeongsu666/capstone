@@ -291,6 +291,7 @@ export const searchHandlers = [
           },
         ],
         data_edges: [],
+        absent_cameras: [],
         warnings: confirmed
           ? []
           : [

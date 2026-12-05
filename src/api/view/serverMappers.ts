@@ -570,6 +570,7 @@ export function fromServerSearchArea(a: S['SearchArea']): SearchAreaView {
       level: AREA_LEVEL[e.level] ?? 'low',
       remainingM: e.remaining_m,
     })),
+    absentCameras: a.absent_cameras.map((c) => ({ cameraId: idView(c.camera_id), name: c.name })),
     warnings: a.warnings.map((w) => ({ code: w.code, message: w.message })),
   };
 }

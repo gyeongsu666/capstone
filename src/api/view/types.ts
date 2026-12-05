@@ -392,6 +392,8 @@ export interface SearchAreaView {
   priorityZones: PriorityZoneView[];
   /** 길 지도가 끝나 범위가 끊긴 곳(그 너머 길 정보 없음). 처음 닿는 단계, 가장 넓은 단계 기준 남은 거리(m) */
   dataEdges: AreaDataEdgeView[];
+  /** 지나갔다면 찍혔어야 할 카메라(안 찍힘). 높음·중간 범위는 이 카메라를 지나지 않는다 */
+  absentCameras: { cameraId: string; name: string }[];
   warnings: { code: string; message: string }[];
 }
 
