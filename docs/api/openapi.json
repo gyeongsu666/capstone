@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.3.1",
-    "description": "LEFT(구 ReFind) API 계약 1.3.1. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
+    "version": "1.4.0",
+    "description": "LEFT(구 ReFind) API 계약 1.4.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
     {
@@ -24295,6 +24295,299 @@
         "description": "최종 목록 추가 요구에 대한 제안 API. 오버레이 MP4 생성 방식/실행 단계는 팀 결정 필요. 생성 전에는 409 HIGHLIGHT_NOT_READY, 미지원이면 501 FEATURE_NOT_IMPLEMENTED. clip 시작은 0, 길이는 해당 강조 파일 길이. 파일 응답은 JSON response_model 대신 BinaryMedia 스키마와 MIME으로 정의. 인증은 동일 출처 쿠키로 매 바이트 요청마다 검사.",
         "x-response-class": "FileResponse / nginx X-Accel-Redirect"
       }
+    },
+    "/api/admin/demo/time-alignment": {
+      "post": {
+        "tags": [
+          "관리자·녹화 영상"
+        ],
+        "summary": "시연 시각 맞추기(시연 도구)",
+        "operationId": "align_demo_times",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoTimeAlignment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "오류: MALFORMED_REQUEST",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "MALFORMED_REQUEST"
+            ]
+          },
+          "401": {
+            "description": "오류: UNAUTHENTICATED, SESSION_EXPIRED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNAUTHENTICATED",
+              "SESSION_EXPIRED"
+            ]
+          },
+          "403": {
+            "description": "에러: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID, DEMO_TOOLS_DISABLED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID",
+              "DEMO_TOOLS_DISABLED"
+            ]
+          },
+          "409": {
+            "description": "에러: VIDEO_ANALYSIS_IN_PROGRESS, NO_DEMO_VIDEOS",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VIDEO_ANALYSIS_IN_PROGRESS",
+              "NO_DEMO_VIDEOS"
+            ]
+          },
+          "422": {
+            "description": "오류: VALIDATION_ERROR, CAMERA_NOT_FOUND, INVALID_RECORDED_START_AT",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_ERROR",
+              "CAMERA_NOT_FOUND",
+              "INVALID_RECORDED_START_AT"
+            ]
+          },
+          "429": {
+            "description": "오류: RATE_LIMITED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RATE_LIMITED"
+            ]
+          },
+          "500": {
+            "description": "오류: INTERNAL_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "INTERNAL_ERROR"
+            ]
+          },
+          "503": {
+            "description": "오류: DEPENDENCY_UNAVAILABLE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "DEPENDENCY_UNAVAILABLE"
+            ]
+          }
+        },
+        "x-required-roles": [
+          "admin"
+        ],
+        "x-access-policy": "admin 전용.",
+        "x-response-model": "DemoTimeAlignment",
+        "description": "시연 전용(서버 설정 DEMO_TOOLS_ENABLED=true일 때만). 전역 녹화 영상(사건 영상 제외)을 모두 같은 만큼 옮겨, 가장 늦게 끝나는 영상의 끝이 지금 - end_offset_s가 되게 한다. 카메라 사이 간격은 그대로다. 함께 옮기는 것: 그 영상들의 장면(트랙렛) 시각, 그 장면을 가리키는 판단의 관찰 시각, 그 장면을 판단·기준 대상으로 쓴 사건의 마지막 목격 시각. 그 장면이 후보였던 검색은 낡은 검색이 된다. 감사 로그 DEMO_TIME_ALIGN. 응답의 suggested_last_seen_at(가장 이른 영상 시작)을 새 사건의 마지막 목격 시각으로 쓰면 된다.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoTimeAlignmentRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -29901,6 +30194,71 @@
         },
         "minProperties": 1,
         "additionalProperties": false
+      },
+      "DemoTimeAlignmentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "시연 시각 맞추기. 가장 늦게 끝나는 영상의 끝을 지금보다 end_offset_s초 앞으로 둔다.",
+        "properties": {
+          "end_offset_s": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600,
+            "default": 60
+          }
+        }
+      },
+      "DemoTimeAlignment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shift_s",
+          "video_count",
+          "tracklet_count",
+          "decision_count",
+          "case_ids",
+          "earliest_start_at",
+          "latest_end_at",
+          "suggested_last_seen_at"
+        ],
+        "properties": {
+          "shift_s": {
+            "type": "number",
+            "description": "옮긴 시간(초). 양수면 나중으로"
+          },
+          "video_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tracklet_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "decision_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "case_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "마지막 목격 시각을 함께 옮긴 사건"
+          },
+          "earliest_start_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "latest_end_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "suggested_last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "새 사건의 마지막 목격 시각 추천값(가장 이른 영상 시작)"
+          }
+        }
       }
     }
   },
@@ -30845,6 +31203,14 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.4.0",
+      "date": "2026-12-05",
+      "changes": [
+        "POST /api/admin/demo/time-alignment 추가(관리자, 서버 설정 DEMO_TOOLS_ENABLED=true일 때만): 전역 녹화 영상과 그 장면·판단·사건 마지막 목격 시각을 같은 만큼 옮겨 지금 기준으로 맞춘다",
+        "스키마 DemoTimeAlignmentRequest, DemoTimeAlignment 추가"
+      ]
+    },
     {
       "version": "1.3.1",
       "date": "2026-12-03",
