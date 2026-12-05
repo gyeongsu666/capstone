@@ -565,6 +565,11 @@ export function fromServerSearchArea(a: S['SearchArea']): SearchAreaView {
         polygons,
       };
     }),
+    dataEdges: a.data_edges.map((e) => ({
+      location: pointView(e.location),
+      level: AREA_LEVEL[e.level] ?? 'low',
+      remainingM: e.remaining_m,
+    })),
     warnings: a.warnings.map((w) => ({ code: w.code, message: w.message })),
   };
 }

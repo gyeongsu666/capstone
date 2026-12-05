@@ -390,7 +390,15 @@ export interface SearchAreaView {
     level: AreaLevelView;
   }[];
   priorityZones: PriorityZoneView[];
+  /** 길 지도가 끝나 범위가 끊긴 곳(그 너머 길 정보 없음). 처음 닿는 단계, 가장 넓은 단계 기준 남은 거리(m) */
+  dataEdges: AreaDataEdgeView[];
   warnings: { code: string; message: string }[];
+}
+
+export interface AreaDataEdgeView {
+  location: LatLngView;
+  level: AreaLevelView;
+  remainingM: number;
 }
 
 export type WatchStatusView =

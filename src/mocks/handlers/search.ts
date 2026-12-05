@@ -290,6 +290,7 @@ export const searchHandlers = [
             hazard_zone_ids: reservoir ? [Number(reservoir.id)] : [],
           },
         ],
+        data_edges: [],
         warnings: confirmed
           ? []
           : [

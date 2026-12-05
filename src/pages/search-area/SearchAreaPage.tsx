@@ -225,7 +225,11 @@ export function SearchAreaPage() {
             }
           >
             {layers.area && area && (
-              <SearchAreaLayer levels={area.levels} priorityZones={area.priorityZones} />
+              <SearchAreaLayer
+                levels={area.levels}
+                priorityZones={area.priorityZones}
+                dataEdges={area.dataEdges}
+              />
             )}
             {layers.danger && <DangerZoneLayer zones={zones} />}
             {layers.route && <RouteLayer route={routeMap} />}
