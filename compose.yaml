@@ -13,6 +13,8 @@ x-backend-env: &backend-env
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
   WALK_ROUTE_PROVIDER: ${WALK_ROUTE_PROVIDER:-tmap}
   TMAP_APP_KEY: ${TMAP_APP_KEY:-}
+  # 시연 도구(시연 시각 맞추기). 실제 운영에서는 false
+  DEMO_TOOLS_ENABLED: ${DEMO_TOOLS_ENABLED:-false}
   TZ: Asia/Seoul
   # 컨테이너를 서버 계정과 같은 uid로 돌리므로 홈이 없다 → 캐시는 /tmp에
   HOME: /tmp

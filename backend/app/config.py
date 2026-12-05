@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     straight_walk_speed_mps: float = 1.2
     detour_suspect_ratio: float = 1.8  # 직선 대비 이 이상이면 우회 의심(검증 현황의 기준)
 
+    # 시연 도구(시연 시각 맞추기 등). 실제 운영에서는 끈다: 녹화 시각·판단 기록 시각을 옮기기 때문
+    demo_tools_enabled: bool = False
+
     # Re-ID 모델(모델 브랜치 IntelEncoder와 같아야 한다)
     reid_model_name: str = "person-reidentification-retail-0287"
     reid_dimension: int = 256

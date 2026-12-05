@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app import schemas_gen as S
@@ -384,6 +384,65 @@ def update_video(video_id: int, body: S.VideoUpdateRequest, request: Request,
     record_audit(db, request, auth.user, "VIDEO_UPDATE", "video", video_id, case_id=video.case_id, changed_fields=changed)
     db.commit()
     return load_video_out(db, video_id)
+
+
+@router.post("/api/admin/demo/time-alignment", response_model=S.DemoTimeAlignment, tags=["관리자·녹화 영상"],
+             summary="시연 시각 맞추기(시연 도구)")
+def align_demo_times(body: S.DemoTimeAlignmentRequest, request: Request, auth: AuthContext = Depends(require_admin),
+                     db: Session = Depends(get_db)):
+    """시연 전용. 전역 녹화 영상을 모두 같은 만큼 옮겨 가장 늦게 끝나는 영상의 끝을 지금 - end_offset_s로 둔다.
+
+    카메라 사이 간격은 그대로이고, 장면·판단 관찰 시각·사건 마지막 목격 시각도 같은 만큼 옮겨 서로의 관계가 유지된다.
+    녹화·판단 기록 시각을 바꾸므로 서버 설정 DEMO_TOOLS_ENABLED=true일 때만 쓴다.
+    """
+    from app.config import get_settings
+
+    if not get_settings().demo_tools_enabled:
+        raise ApiError(403, "DEMO_TOOLS_DISABLED", "시연 도구가 꺼져 있어요. 서버 설정 DEMO_TOOLS_ENABLED=true일 때만 쓸 수 있어요.")
+    videos = db.scalars(select(Video).where(Video.case_id.is_(None), Video.lifecycle == "active")
+                        .order_by(Video.id).with_for_update()).all()
+    videos = [v for v in videos if v.recorded_start_at is not None]
+    if not videos:
+        raise ApiError(409, "NO_DEMO_VIDEOS", "옮길 녹화 영상이 없어요.")
+    for v in videos:
+        _ensure_not_analyzing(v, "옮길")
+    now = utcnow()
+
+    def end_of(v: Video) -> datetime:
+        return v.recorded_start_at + timedelta(seconds=float(v.duration_s or 0))
+
+    shift = (now - timedelta(seconds=body.end_offset_s)) - max(end_of(v) for v in videos)
+    ids = [v.id for v in videos]
+    moved = select(Tracklet.id).where(Tracklet.video_id.in_(ids))
+    tracklet_count = db.scalar(select(func.count()).select_from(Tracklet).where(Tracklet.video_id.in_(ids))) or 0
+    decision_ids = list(db.scalars(select(Decision.id).where(Decision.tracklet_id.in_(moved))).all())
+    case_ids = sorted(set(db.scalars(select(Decision.case_id).where(Decision.id.in_(decision_ids))).all())
+                      | set(db.scalars(select(Case.id).where(Case.query_tracklet_id.in_(moved))).all()))
+    if abs(shift.total_seconds()) >= 1:
+        db.execute(update(Tracklet).where(Tracklet.video_id.in_(ids))
+                   .values(start_at=Tracklet.start_at + shift, end_at=Tracklet.end_at + shift))
+        for v in videos:
+            v.recorded_start_at, v.updated_at = v.recorded_start_at + shift, now
+        if decision_ids:
+            db.execute(update(Decision).where(Decision.id.in_(decision_ids))
+                       .values(observed_at=Decision.observed_at + shift, observed_end_at=Decision.observed_end_at + shift))
+        for c in db.scalars(select(Case).where(Case.id.in_(case_ids)).with_for_update()).all():
+            c.last_seen_at = min(c.last_seen_at + shift, now)
+            c.version, c.updated_at = c.version + 1, now
+        # 장면 시각·기준 시각이 바뀌었으니 관련 검색은 낡은 검색으로
+        runs = select(SearchCandidate.search_id).join(Tracklet, Tracklet.id == SearchCandidate.tracklet_id).where(Tracklet.video_id.in_(ids))
+        db.execute(update(SearchRun).where(or_(SearchRun.id.in_(runs), SearchRun.case_id.in_(case_ids or [0])),
+                                           SearchRun.invalidated_at.is_(None)).values(invalidated_at=now))
+    record_audit(db, request, auth.user, "DEMO_TIME_ALIGN", "video", None,
+                 changed_fields=["recorded_start_at", f"shift_s={round(shift.total_seconds())}"])
+    earliest = min(v.recorded_start_at for v in videos)
+    out = dump(S.DemoTimeAlignment, {
+        "shift_s": round(shift.total_seconds(), 1), "video_count": len(videos), "tracklet_count": tracklet_count,
+        "decision_count": len(decision_ids), "case_ids": case_ids, "earliest_start_at": earliest,
+        "latest_end_at": max(end_of(v) for v in videos), "suggested_last_seen_at": earliest,
+    })
+    db.commit()
+    return out
 
 
 @router.delete("/api/videos/{video_id}", response_model=S.DeletedResponse, tags=["관리자·녹화 영상"], summary="영상·분석 결과 삭제")

@@ -3,6 +3,7 @@ import io
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import select
 
 from app.media import VideoProbe
 
@@ -369,3 +370,56 @@ def test_clip_window_clamps_to_video():
     v = SimpleNamespace(recorded_start_at=t0, duration_s=20.0)
     assert clip_window(v, t0 + timedelta(seconds=2), t0 + timedelta(seconds=18)) == (0.0, 20.0)
     assert clip_window(v, t0 + timedelta(seconds=8), t0 + timedelta(seconds=9)) == (3.0, 14.0)
+
+
+@pytest.mark.db
+def test_demo_time_alignment_moves_everything_together(setup, as_user, monkeypatch):
+    from app.config import get_settings
+    from app.db import session_scope
+    from app.models import Case, Decision, Tracklet, Video
+
+    admin, cam = setup
+    v1 = upload(admin, cam, data=b"one").json()["video_id"]
+    v2 = upload(admin, cam, data=b"two", start="2026-11-20T09:05:00+09:00").json()["video_id"]
+    t1, t2 = make_done_video_with_tracklet(v1), make_done_video_with_tracklet(v2)
+    user = as_user("user1")
+    case = user.post("/api/cases", {"title": "t", "person_type": "child", "person_name": "김민준",
+                                    "last_seen_at": "2026-11-20T08:59:00+09:00", "last_seen_location": PT(126.0, 34.0)}).json()
+    cid = int(case["case_id"])
+    with session_scope() as db:
+        c = db.get(Case, cid)
+        t = db.get(Tracklet, t2)
+        db.add(Decision(case_id=cid, source_type="tracklet", tracklet_id=t2, verdict="confirmed", camera_id=t.camera_id,
+                        observed_at=t.start_at, observed_end_at=t.end_at, decided_by=c.owner_id))
+        before = {v: db.get(Video, v).recorded_start_at for v in (v1, v2)}
+        duration = db.get(Video, v2).duration_s
+
+    # 시연 도구가 꺼져 있으면 거절
+    off = admin.post("/api/admin/demo/time-alignment", {"end_offset_s": 60})
+    assert off.status_code == 403 and off.json()["error"]["code"] == "DEMO_TOOLS_DISABLED"
+    monkeypatch.setenv("DEMO_TOOLS_ENABLED", "true")
+    get_settings.cache_clear()
+    try:
+        assert user.post("/api/admin/demo/time-alignment", {"end_offset_s": 60}).status_code == 403  # 관리자만
+        res = admin.post("/api/admin/demo/time-alignment", {"end_offset_s": 60})
+    finally:
+        monkeypatch.delenv("DEMO_TOOLS_ENABLED")
+        get_settings.cache_clear()
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["video_count"] == 2 and body["tracklet_count"] == 2 and body["decision_count"] == 1 and body["case_ids"] == [cid]
+    shift = timedelta(seconds=body["shift_s"])
+    now = datetime.now(timezone.utc)
+    latest_end = datetime.fromisoformat(body["latest_end_at"])
+    assert abs((now - timedelta(seconds=60) - latest_end).total_seconds()) < 5
+    with session_scope() as db:
+        after = {v: db.get(Video, v).recorded_start_at for v in (v1, v2)}
+        assert after[v2] - after[v1] == before[v2] - before[v1]  # 카메라 사이 간격 유지
+        assert abs((after[v2] + timedelta(seconds=duration) - latest_end).total_seconds()) < 0.01
+        assert db.get(Tracklet, t1).start_at == after[v1] + timedelta(seconds=10)
+        d = db.scalar(select(Decision).where(Decision.case_id == cid))
+        assert d.observed_at == db.get(Tracklet, t2).start_at
+        # 응답 shift_s는 0.1초로 반올림
+        moved_seen = db.get(Case, cid).last_seen_at - datetime.fromisoformat("2026-11-20T08:59:00+09:00")
+        assert abs((moved_seen - shift).total_seconds()) < 0.1
+    assert datetime.fromisoformat(body["suggested_last_seen_at"]) == after[v1]
