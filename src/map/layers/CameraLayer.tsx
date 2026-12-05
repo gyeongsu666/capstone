@@ -25,14 +25,14 @@ interface CameraLayerProps {
   onSelect?: (camera: CameraView) => void;
   /** 촬영 방향 부채꼴 */
   showSectors?: boolean;
-  /** 지나갔다면 찍혔어야 할 카메라(현재 위치 범위의 안 찍힌 카메라). 회색 점선 + '안 찍힘' */
+  /** 지나갔다면 찍혔어야 할 카메라(현재 위치 범위의 안 찍힌 카메라). 흰 바탕 점선 테두리(글자 없음) */
   absentCameraIds?: ReadonlySet<string>;
 }
 
 /**
  * 카메라: 고정 CCTV = 원, 사건 영상 = 네모, 라벨(C1) + 촬영 방향 부채꼴.
  * 파랑, 분석 전이면 회색. 색만으로 구분하지 않도록 모양을 다르게 한다.
- * 실시간 카메라(감시 대상)는 위에 '실시간', 안 찍힌 카메라는 점선 테두리와 아래 '안 찍힘' 글자를 붙인다.
+ * 실시간 카메라(감시 대상)는 위에 '실시간', 마지막 확정 이후 안 찍힌 카메라는 점선 테두리로만 구분한다.
  */
 export function CameraLayer({
   cameras,
@@ -70,7 +70,7 @@ export function CameraLayer({
         const notes = [
           c.analyzed ? '' : '분석 전',
           c.hasStream ? '실시간 감시 카메라' : '',
-          absent ? '지나갔다면 찍혔어야 하는데 안 나타남' : '',
+          absent ? '마지막 확정 이후 나타나지 않음' : '',
         ].filter(Boolean);
         return (
           <CustomOverlayMap key={c.id} position={c.location} zIndex={active ? 30 : 20} clickable>
@@ -116,13 +116,6 @@ export function CameraLayer({
               >
                 {c.code}
               </button>
-              {absent && (
-                <span
-                  style={{ ...tagStyle, top: '100%', marginTop: 2, background: 'rgba(0,0,0,0.55)' }}
-                >
-                  안 찍힘
-                </span>
-              )}
             </span>
           </CustomOverlayMap>
         );
