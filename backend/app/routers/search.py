@@ -1,4 +1,5 @@
 """후보 검색(SYS02-003), 판단·번복(SYS02-004·010), 동선·장면(SYS02-005)."""
+from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
@@ -56,6 +57,17 @@ SEARCH_ROW_LIMIT = 2000
 
 # ---------------------------------------------------------------- 후보 검색
 def _anchor(db: Session, case: Case, direction: str, anchor_decision_id: str | None) -> Anchor:
+    if direction == "all":
+        # 모든 시간대(첫 검색): 영상에서 고른 기준 대상이면 그 장면, 사진이면 최초 목격이 기준
+        if anchor_decision_id:
+            raise ApiError(422, "VALIDATION_ERROR", "모든 시간대 검색에는 기준 판단을 지정하지 않아요.",
+                           fields=[{"field": "anchor_decision_id", "code": "not_allowed", "message": "direction=all"}])
+        t = db.get(Tracklet, case.query_tracklet_id) if case.query_source == "tracklet" and case.query_tracklet_id else None
+        if t is not None:
+            return Anchor(node_id=t.camera_id, time=t.end_at, start_time=t.start_at, direction="all",
+                          exit_node_id=t.exit_node_id, entry_node_id=t.entry_node_id, query_tracklet_id=t.id)
+        base = _anchor(db, case, "forward", None)
+        return replace(base, direction="all", start_time=base.time)
     if anchor_decision_id:
         did = parse_big_id(str(anchor_decision_id), "기준 판단을 찾을 수 없어요.")
         d = db.get(Decision, did)
@@ -90,8 +102,9 @@ def _candidate_rows(db: Session, case: Case, anchor: Anchor, body: dict) -> list
                    ~decided, (1 - distance) >= case.similarity_threshold))
     if anchor.direction == "forward":
         stmt = stmt.where(Tracklet.start_at >= anchor.time)
-    else:
+    elif anchor.direction == "backward":
         stmt = stmt.where(Tracklet.end_at <= anchor.time)
+    # all: 시간 조건 없음(모든 시간대)
     if body.get("recorded_from"):
         stmt = stmt.where(Tracklet.end_at >= body["recorded_from"])
     if body.get("recorded_to"):
@@ -192,6 +205,7 @@ def list_candidates(case_id: int, search_id: str = Query(...), cursor: str | Non
     tracks = {r[0].id: r for r in db.execute(tracklet_select().where(Tracklet.id.in_(ids))).all()} if ids else {}
     active = {d.tracklet_id: d for d in db.scalars(select(Decision).where(
         Decision.case_id == case.id, Decision.tracklet_id.in_(ids), Decision.status == "active")).all()} if ids else {}
+    query_scene = case.query_tracklet_id if case.query_source == "tracklet" else None  # 직접 고른 장면
     items = []
     for c in page.rows:
         d = active.get(c.tracklet_id)
@@ -202,6 +216,7 @@ def list_candidates(case_id: int, search_id: str = Query(...), cursor: str | Non
                        "available_time_s": c.available_time_s, "reason_codes": list(c.reason_codes), "summary": c.summary},
             "decision": d.verdict if d else None, "decision_id": str(d.id) if d else None,
             "clip_start_s": c.clip_start_s, "clip_end_s": c.clip_end_s,
+            "is_query_scene": query_scene is not None and c.tracklet_id == query_scene,
         })
     return dump(S.CandidatePage, {"search": search_run_out(run, case), "items": items,
                                   "next_cursor": page.next_cursor, "has_more": page.has_more})

@@ -10,8 +10,10 @@ D 경로 일관성: 기준 장면의 이탈 노드·후보의 진입 노드(앞�
   최단 경로 위에 있는지. 어긋나면 순위만 낮춘다(전용 코드 없음, summary에 적음).
 순서: 동선 순서(기준 시각에서 가까운 장면부터). 유사도가 높은 나중 장면을 먼저 확정해
   중간 카메라를 건너뛰지 않게 한다. 같은 시각이면 점수(유사도 - 감점) 높은 순.
+모든 시간대(all, 첫 검색): 기준(직접 고른 장면, 사진이면 최초 목격) 뒤 장면은 앞으로, 앞 장면은 뒤로 같은 방식으로 따지고,
+  전체를 장면 시작 시각 순으로 둔다. 직접 고른 장면 자신도 후보에 남기고 표시한다(is_query_scene).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 ROUTE_MISMATCH_PENALTY = 0.05
@@ -21,12 +23,14 @@ TIME_REVIEW_PENALTY = 0.02
 @dataclass
 class Anchor:
     node_id: int
-    time: datetime  # 앞으로: 떠난 시각(장면 끝), 뒤로: 도착 시각(장면 시작)
-    direction: str  # forward | backward
+    time: datetime  # 앞으로: 떠난 시각(장면 끝), 뒤로: 도착 시각(장면 시작), all: 기준 장면 끝
+    direction: str  # forward | backward | all
     extra_m: float = 0.0  # 최초 목격 위치 → 가장 가까운 노드까지(직선)
     exit_node_id: int | None = None
     entry_node_id: int | None = None
-    tracklet_id: int | None = None
+    tracklet_id: int | None = None  # 기준 판단의 장면(후보에서 뺀다)
+    start_time: datetime | None = None  # all: 기준 장면 시작(사진 기준이면 time과 같다)
+    query_tracklet_id: int | None = None  # all: 직접 고른 장면(후보에 남기고 표시)
 
 
 @dataclass
@@ -50,6 +54,7 @@ class Scored:
     reason_codes: list[str]
     summary: str
     score: float
+    is_query_scene: bool = False
 
 
 def minutes(seconds: float) -> str:
@@ -94,17 +99,31 @@ def evaluate(
     threshold: float,
     out_of_filter_threshold: float | None,
 ) -> list[Scored]:
-    """후보를 판정·필터링하고 점수 순으로 정렬한다."""
+    """후보를 판정·필터링하고 동선 순서로 정렬한다."""
     out: list[Scored] = []
+    whole = anchor.direction == "all"
     for row in rows:
         if row.similarity < threshold:
             continue
         if anchor.tracklet_id is not None and row.tracklet_id == anchor.tracklet_id:
             continue
-        if anchor.direction == "forward":
-            available = (row.start_at - anchor.time).total_seconds()
+        if whole and row.tracklet_id == anchor.query_tracklet_id:
+            out.append(Scored(row, True, 0.0, 0.0, None, ["APPEARANCE_MATCH"], "기준 장면(직접 고른 장면)",
+                              row.similarity, is_query_scene=True))
+            continue
+        side = anchor
+        if whole:
+            # 기준 뒤 장면은 앞으로, 앞 장면은 뒤로 따진다. 기준과 시간이 겹치면 가용 시간 0(다른 카메라면 시간 확인 필요)
+            if row.start_at >= anchor.time:
+                side = replace(anchor, direction="forward")
+            elif row.end_at <= (anchor.start_time or anchor.time):
+                side = replace(anchor, direction="backward", time=anchor.start_time or anchor.time)
+            else:
+                side = replace(anchor, direction="forward", time=row.start_at)
+        if side.direction == "forward":
+            available = (row.start_at - side.time).total_seconds()
         else:
-            available = (anchor.time - row.end_at).total_seconds()
+            available = (side.time - row.end_at).total_seconds()
         if available < 0:
             continue  # 반대 방향 시간대
         d = dist.get(row.camera_id)
@@ -117,15 +136,18 @@ def evaluate(
             limit = None if out_of_filter_threshold is None else max(threshold, out_of_filter_threshold)
             if limit is None or row.similarity < limit:
                 continue
-        consistent = route_consistency(anchor, paths.get(row.camera_id), row)
+        consistent = route_consistency(side, paths.get(row.camera_id), row)
 
         codes = ["APPEARANCE_MATCH"]
+        before = side.direction == "backward"
         if feasible is True:
             codes.append("TIME_FEASIBLE")
-            text = f"도보 최소 {minutes(min_travel)}, {minutes(available)} 뒤 나타남"
+            text = (f"도보 최소 {minutes(min_travel)}, 기준 {minutes(available)} 전" if before
+                    else f"도보 최소 {minutes(min_travel)}, {minutes(available)} 뒤 나타남")
         elif feasible is False:
             codes.append("TIME_REVIEW_REQUIRED")
-            text = f"도보 최소 {minutes(min_travel)}인데 {minutes(available)} 만에 나타남(시간 확인 필요)"
+            text = (f"도보 최소 {minutes(min_travel)}인데 기준 {minutes(available)} 전(시간 확인 필요)" if before
+                    else f"도보 최소 {minutes(min_travel)}인데 {minutes(available)} 만에 나타남(시간 확인 필요)")
         else:
             codes += ["ROUTE_UNKNOWN", "MANUAL_REVIEW_REQUIRED"]
             text = "도보 경로 정보가 없어 이동 시간을 판단할 수 없음(직접 확인)"
@@ -138,6 +160,8 @@ def evaluate(
             - (TIME_REVIEW_PENALTY if feasible is False else 0)
         out.append(Scored(row, feasible, None if min_travel is None else round(min_travel, 1), round(available, 1),
                           consistent, codes, text, score))
-    # 앞으로: 기준 뒤 먼저 나타난 장면부터 / 뒤로: 기준 바로 앞 장면부터(available_s가 작은 순)
-    out.sort(key=lambda s: (s.available_time_s, -s.score, s.row.tracklet_id))
+    if whole:  # 모든 시간대: 장면 시작 시각 순 → 확정해 나가면 동선 진행 방향이 그대로 그려진다
+        out.sort(key=lambda s: (s.row.start_at, -s.score, s.row.tracklet_id))
+    else:  # 앞으로: 기준 뒤 먼저 나타난 장면부터 / 뒤로: 기준 바로 앞 장면부터(available_s가 작은 순)
+        out.sort(key=lambda s: (s.available_time_s, -s.score, s.row.tracklet_id))
     return out

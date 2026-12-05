@@ -245,3 +245,38 @@ def test_decision_audit_has_id_and_absence_ignores_unconfirmed_lookalikes(world)
     area = user.get(f"/api/cases/{cid}/search-area", params={"as_of": (T0 + timedelta(minutes=15)).isoformat()}).json()
     # C2에는 기준 이상 비슷한 사람(good·mid)이 찍혀 있으므로 부재 경고가 없어야 한다
     assert all(w["code"] != "ABSENCE_APPLIED" for w in area["warnings"])
+
+
+def test_first_search_all_times_keeps_query_scene_and_orders_by_time(world):
+    from app.db import session_scope
+    from app.models import Tracklet, TrackletEmbedding
+
+    admin, user, cid, ids, (c1, wp, c2) = world
+    with session_scope() as db:  # 기준 장면(10초)보다 3분쯤 앞에 C2에서 찍힌 장면
+        video_id = db.get(Tracklet, ids["good"]).video_id
+        t = Tracklet(video_id=video_id, camera_id=c2, track_no=99, start_at=T0 - timedelta(seconds=200),
+                     end_at=T0 - timedelta(seconds=195), thumbnail_path="tracklets/x.jpg", trajectory=[[0, 10, 10, 50, 100]])
+        db.add(t)
+        db.flush()
+        db.add(TrackletEmbedding(tracklet_id=t.id, model_name=MODEL, embedding=vec(0.8)))
+        early = t.id
+    run = search(user, cid, direction="all")
+    items = user.get(f"/api/cases/{cid}/candidates", params={"search_id": run["search_id"]}).json()["items"]
+    got = [(i["tracklet"]["tracklet_id"], i["is_query_scene"]) for i in items]
+    assert got == [(str(early), False), (str(ids["anchor"]), True), (str(ids["good"]), False), (str(ids["mid"]), False)]
+    assert items[0]["reason"]["time_feasible"] is True and "기준" in items[0]["reason"]["summary"]
+    # 앞으로 검색에서도 직접 고른 장면은 표시된다
+    fwd = search(user, cid)
+    flags = {i["tracklet"]["tracklet_id"]: i["is_query_scene"]
+             for i in user.get(f"/api/cases/{cid}/candidates", params={"search_id": fwd["search_id"]}).json()["items"]}
+    assert flags[str(ids["anchor"])] is True and flags[str(ids["good"])] is False
+
+
+def test_all_search_rejects_anchor_decision(world):
+    admin, user, cid, ids, _ = world
+    run = search(user, cid)
+    assert decide(user, cid, run["search_id"], ids["good"], "confirmed").status_code in (200, 201)
+    c = user.get(f"/api/cases/{cid}").json()
+    body = {"direction": "all", "anchor_decision_id": "1", "expected_query_version": c["query"]["query_version"],
+            "expected_conditions_version": c["search_conditions"]["version"]}
+    assert user.post(f"/api/cases/{cid}/searches", body).status_code == 422

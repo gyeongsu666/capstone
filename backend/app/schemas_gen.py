@@ -1028,7 +1028,12 @@ class SearchRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    direction: Literal["forward", "backward"]
+    direction: Annotated[
+        Literal["forward", "backward", "all"],
+        Field(
+            description="forward: 기준 이후 장면, backward: 기준 이전 장면, all: 모든 카메라·모든 시간(확정 장면이 없을 때의 첫 검색). all은 anchor_decision_id와 함께 쓸 수 없고(422), 기준은 직접 고른 장면(없으면 최초 목격)이며 결과는 장면 시작 시각 순이다."
+        ),
+    ]
     anchor_decision_id: AnchorDecisionId | None = None
     recorded_from: Annotated[
         AwareDatetime | None,
@@ -1151,6 +1156,12 @@ class Candidate(BaseModel):
     decision_id: DecisionId | None
     clip_start_s: Annotated[float, Field(ge=0.0)]
     clip_end_s: Annotated[float, Field(gt=0.0)]
+    is_query_scene: Annotated[
+        bool,
+        Field(
+            description="사건을 만들 때 직접 고른 장면(query_source=tracklet)이면 true. 화면에 '기준 장면'으로 표시한다."
+        ),
+    ]
 
 
 class CandidatePage(BaseModel):

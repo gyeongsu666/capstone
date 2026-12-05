@@ -422,7 +422,7 @@ class SearchRun(Base):
     completed_at: Mapped[datetime | None] = ts(nullable=True)
     __table_args__ = (
         CheckConstraint("status IN ('queued','running','done','failed')", name="search_runs_status_check"),
-        CheckConstraint("direction IN ('forward','backward')", name="search_runs_direction_check"),
+        CheckConstraint("direction IN ('forward','backward','all')", name="search_runs_direction_check"),
         CheckConstraint("max_candidates BETWEEN 1 AND 500", name="search_runs_max_check"),
         CheckConstraint("recorded_from IS NULL OR recorded_to IS NULL OR recorded_from < recorded_to", name="search_runs_range_check"),
         Index("search_runs_case_latest_idx", "case_id", text("created_at DESC"), text("id DESC")),

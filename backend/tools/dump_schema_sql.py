@@ -33,6 +33,10 @@ INSERT INTO retention_policy (id) VALUES (1);
 LATER_TABLES = {"road_nodes", "road_edges"}  # 0002_road_graph
 # 0001 이후 마이그레이션이 기존 테이블에 더한 열. 0001 출력에서는 뺀다
 LATER_COLUMNS = {"cameras": {"live_video_path", "live_starts_at", "live_duration_s"}}  # 0003_live_video
+# 0001 이후 마이그레이션이 바꾼 CHECK. 0001 출력에는 바꾸기 전 모양을 쓴다(지금 모양 → 0001 모양)
+LATER_CHECKS = {
+    "direction IN ('forward','backward','all')": "direction IN ('forward','backward')",  # 0004_search_all
+}
 
 
 def render() -> str:
@@ -44,6 +48,8 @@ def render() -> str:
         ddl = str(CreateTable(table).compile(dialect=dialect)).strip()
         later = LATER_COLUMNS.get(table.name, set())
         ddl = "\n".join(line for line in ddl.split("\n") if line.strip().split(" ")[0] not in later)
+        for now, first in LATER_CHECKS.items():
+            ddl = ddl.replace(now, first)
         parts.append(ddl + ";")
         for index in sorted(table.indexes, key=lambda i: i.name):
             parts.append(str(CreateIndex(index).compile(dialect=dialect)).strip() + ";")
