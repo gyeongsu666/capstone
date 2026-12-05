@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.6.0",
-    "description": "LEFT(구 ReFind) API 계약 1.6.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을, 1.6.0은 모든 시간대 검색(direction=all)과 기준 장면 표시를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
+    "version": "1.7.0",
+    "description": "LEFT(구 ReFind) API 계약 1.7.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을, 1.6.0은 모든 시간대 검색(direction=all)과 기준 장면 표시를, 1.7.0은 범위의 '길 정보 끝' 지점을 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
     {
@@ -29650,6 +29650,13 @@
             "items": {
               "$ref": "#/components/schemas/Warning"
             }
+          },
+          "data_edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AreaDataEdge"
+            },
+            "description": "범위가 닿은 '이 너머 길 정보 없음' 지점. 있으면 warnings에 ROUTE_DATA_EDGE도 붙는다. 길 지도가 없으면 빈 배열."
           }
         },
         "required": [
@@ -29664,6 +29671,7 @@
           "levels",
           "hazard_overlaps",
           "priority_areas",
+          "data_edges",
           "warnings"
         ],
         "additionalProperties": false,
@@ -31881,6 +31889,32 @@
           "starts_at",
           "expected_version"
         ]
+      },
+      "AreaDataEdge": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "$ref": "#/components/schemas/GeoPoint"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "description": "이 길 끝에 처음 닿는 단계(1 높음, 2 중간, 3 낮음)"
+          },
+          "remaining_m": {
+            "type": "number",
+            "minimum": 0,
+            "description": "가장 넓은 단계(3) 기준으로 이 길 끝에서 더 걸을 수 있는 거리(m)"
+          }
+        },
+        "required": [
+          "location",
+          "level",
+          "remaining_m"
+        ],
+        "additionalProperties": false,
+        "description": "길 지도를 가져온 범위 밖의 막다른 길 끝. 그 너머 길 정보가 없어 범위가 여기서 끊긴다. 범위 안의 막다른 길(건물 앞 등)은 넣지 않는다."
       }
     }
   },
@@ -32837,6 +32871,14 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.7.0",
+      "date": "2026-12-05",
+      "changes": [
+        "SearchArea.data_edges(AreaDataEdge 목록, 필수) 추가: 길 지도를 가져온 범위 밖의 막다른 길 끝에 범위가 닿으면 위치·처음 닿는 단계·남은 거리를 준다",
+        "SearchArea.warnings에 ROUTE_DATA_EDGE 코드 추가(그런 지점이 있을 때)"
+      ]
+    },
     {
       "version": "1.6.0",
       "date": "2026-12-05",
