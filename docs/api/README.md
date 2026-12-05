@@ -1,11 +1,20 @@
 # LEFT API 명세서 (OpenAPI)
 
-- 작성일: 2026-11-16, 1.1.0 갱신: 2026-11-27, 1.2.0 갱신: 2026-11-30, 1.3.0·1.3.1 갱신: 2026-12-03, 1.4.0 갱신: 2026-12-05
-- 명세 파일: [openapi.json](openapi.json) (OpenAPI 3.1.0, 버전 1.4.0)
+- 작성일: 2026-11-16, 1.1.0 갱신: 2026-11-27, 1.2.0 갱신: 2026-11-30, 1.3.0·1.3.1 갱신: 2026-12-03, 1.4.0·1.5.0 갱신: 2026-12-05
+- 명세 파일: [openapi.json](openapi.json) (OpenAPI 3.1.0, 버전 1.5.0)
 - 상태: 백엔드 구현 기준으로 확정한 계약입니다. 서버 구현과 실제 API 테스트는 아직 하지 않았습니다.
 - 이전 장별 MD 11개(초안 v0.1)는 이 파일로 대체했습니다.
 - 프론트 추가·변경 요청(R1~R7, R9, R10)과 프론트 정책: [frontend-api-requests.md](frontend-api-requests.md)
 - 기능 요구사항(SYS00~02): [../requirements.md](../requirements.md)
+
+## 1.5.0 변경 사항
+
+| 번호 | 변경 | 위치 |
+|---|---|---|
+| - | 시연용 실시간 영상 추가(관리자). 카메라에 영상을 올리고 시작 시각을 정하면 그 시각부터 실시간 카메라처럼 감시한다. 시작 전에는 대기, 끝나면 멈춘다(반복 없음). 서버가 브라우저용 H.264 MP4로 바꿔 저장하고, 감시 워커와 화면이 같은 파일을 같은 위치(지금 - 시작 시각)로 쓴다 | `PUT·PATCH·DELETE /api/cameras/{node_id}/live-video` |
+| - | 화면 재생용 영상 | `GET /api/cameras/{node_id}/live-video/stream` |
+| - | `Camera.live_video`(`CameraLiveVideo`: `starts_at`, `ends_at`, `duration_s`, `playback_url`) 추가. `has_stream`은 시연용 영상도 포함 | `Camera` |
+| - | 감시 카메라 상태에 `waiting`(시작 전, `LIVE_NOT_STARTED`), `ended`(끝남, `LIVE_ENDED`) 추가. 장애가 아니라 전체 상태 `watching`에 포함 | `WatchCameraStatus` |
 
 ## 1.4.0 변경 사항
 

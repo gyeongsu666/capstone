@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.4.0",
-    "description": "LEFT(구 ReFind) API 계약 1.4.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
+    "version": "1.5.0",
+    "description": "LEFT(구 ReFind) API 계약 1.5.0. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
     {
@@ -24588,6 +24588,1536 @@
           }
         }
       }
+    },
+    "/api/cameras/{node_id}/live-video": {
+      "put": {
+        "tags": [
+          "관리자·카메라"
+        ],
+        "summary": "시연용 실시간 영상 올리기",
+        "operationId": "put_live_video",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다."
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Camera"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "오류: MALFORMED_REQUEST",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "MALFORMED_REQUEST"
+            ]
+          },
+          "401": {
+            "description": "오류: UNAUTHENTICATED, SESSION_EXPIRED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNAUTHENTICATED",
+              "SESSION_EXPIRED"
+            ]
+          },
+          "403": {
+            "description": "오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID"
+            ]
+          },
+          "404": {
+            "description": "오류: RESOURCE_NOT_FOUND",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RESOURCE_NOT_FOUND"
+            ]
+          },
+          "422": {
+            "description": "오류: VALIDATION_ERROR, UNSUPPORTED_VIDEO_FORMAT, VIDEO_PROBE_FAILED, VIDEO_TRANSCODE_FAILED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_ERROR",
+              "UNSUPPORTED_VIDEO_FORMAT",
+              "VIDEO_PROBE_FAILED",
+              "VIDEO_TRANSCODE_FAILED"
+            ]
+          },
+          "429": {
+            "description": "오류: RATE_LIMITED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RATE_LIMITED"
+            ]
+          },
+          "500": {
+            "description": "오류: INTERNAL_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "INTERNAL_ERROR"
+            ]
+          },
+          "503": {
+            "description": "오류: DEPENDENCY_UNAVAILABLE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "DEPENDENCY_UNAVAILABLE"
+            ]
+          },
+          "415": {
+            "description": "오류: UNSUPPORTED_MEDIA_TYPE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNSUPPORTED_MEDIA_TYPE"
+            ]
+          },
+          "409": {
+            "description": "오류: VERSION_CONFLICT",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VERSION_CONFLICT"
+            ]
+          },
+          "413": {
+            "description": "오류: FILE_TOO_LARGE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FILE_TOO_LARGE"
+            ]
+          }
+        },
+        "x-required-roles": [
+          "admin"
+        ],
+        "x-access-policy": "admin 전용.",
+        "x-response-model": "Camera",
+        "description": "영상을 starts_at부터 실시간 카메라처럼 재생한다. 그 전에는 대기, 끝나면 멈춘다(반복 없음). 시연용. 감시 워커에 바로 알린다.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveVideoUpload"
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "관리자·카메라"
+        ],
+        "summary": "시연용 실시간 영상 시작 시각 바꾸기",
+        "operationId": "patch_live_video",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다."
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Camera"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "오류: MALFORMED_REQUEST",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "MALFORMED_REQUEST"
+            ]
+          },
+          "401": {
+            "description": "오류: UNAUTHENTICATED, SESSION_EXPIRED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNAUTHENTICATED",
+              "SESSION_EXPIRED"
+            ]
+          },
+          "403": {
+            "description": "오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID"
+            ]
+          },
+          "404": {
+            "description": "오류: RESOURCE_NOT_FOUND",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RESOURCE_NOT_FOUND"
+            ]
+          },
+          "422": {
+            "description": "오류: VALIDATION_ERROR, INVALID_GEOMETRY, INVALID_NODE_REFERENCE, INVALID_STREAM_URL",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_ERROR",
+              "INVALID_GEOMETRY",
+              "INVALID_NODE_REFERENCE",
+              "INVALID_STREAM_URL"
+            ]
+          },
+          "429": {
+            "description": "오류: RATE_LIMITED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RATE_LIMITED"
+            ]
+          },
+          "500": {
+            "description": "오류: INTERNAL_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "INTERNAL_ERROR"
+            ]
+          },
+          "503": {
+            "description": "오류: DEPENDENCY_UNAVAILABLE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "DEPENDENCY_UNAVAILABLE"
+            ]
+          },
+          "415": {
+            "description": "오류: UNSUPPORTED_MEDIA_TYPE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNSUPPORTED_MEDIA_TYPE"
+            ]
+          },
+          "409": {
+            "description": "오류: VERSION_CONFLICT, LIVE_VIDEO_NOT_SET",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VERSION_CONFLICT",
+              "LIVE_VIDEO_NOT_SET"
+            ]
+          }
+        },
+        "x-required-roles": [
+          "admin"
+        ],
+        "x-access-policy": "admin 전용.",
+        "x-response-model": "Camera",
+        "description": "영상은 그대로 두고 시작 시각만 바꾼다. 감시 워커가 새 시각으로 다시 시작한다.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveVideoPatch"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "관리자·카메라"
+        ],
+        "summary": "시연용 실시간 영상 지우기",
+        "operationId": "delete_live_video",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값."
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다."
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Camera"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "오류: MALFORMED_REQUEST",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "MALFORMED_REQUEST"
+            ]
+          },
+          "401": {
+            "description": "오류: UNAUTHENTICATED, SESSION_EXPIRED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNAUTHENTICATED",
+              "SESSION_EXPIRED"
+            ]
+          },
+          "403": {
+            "description": "오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID"
+            ]
+          },
+          "404": {
+            "description": "오류: RESOURCE_NOT_FOUND",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RESOURCE_NOT_FOUND"
+            ]
+          },
+          "422": {
+            "description": "오류: VALIDATION_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_ERROR"
+            ]
+          },
+          "429": {
+            "description": "오류: RATE_LIMITED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RATE_LIMITED"
+            ]
+          },
+          "500": {
+            "description": "오류: INTERNAL_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "INTERNAL_ERROR"
+            ]
+          },
+          "503": {
+            "description": "오류: DEPENDENCY_UNAVAILABLE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "DEPENDENCY_UNAVAILABLE"
+            ]
+          },
+          "409": {
+            "description": "오류: VERSION_CONFLICT",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VERSION_CONFLICT"
+            ]
+          }
+        },
+        "x-required-roles": [
+          "admin"
+        ],
+        "x-access-policy": "admin 전용.",
+        "x-response-model": "DeletedResponse",
+        "description": "영상 파일을 지우고 감시 대상에서 뺀다(스트림 주소가 없으면)."
+      }
+    },
+    "/api/cameras/{node_id}/live-video/stream": {
+      "get": {
+        "tags": [
+          "파일 제공"
+        ],
+        "summary": "시연용 실시간 영상(MP4)",
+        "operationId": "stream_live_video",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값."
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^bytes=([0-9]+-[0-9]*|-[0-9]+)$"
+            },
+            "description": "단일 바이트 범위만 지원. 초 단위가 아님."
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "성공",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              }
+            },
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryMedia"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "오류: MALFORMED_REQUEST",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "MALFORMED_REQUEST"
+            ]
+          },
+          "401": {
+            "description": "오류: UNAUTHENTICATED, SESSION_EXPIRED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "UNAUTHENTICATED",
+              "SESSION_EXPIRED"
+            ]
+          },
+          "403": {
+            "description": "오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED"
+            ]
+          },
+          "404": {
+            "description": "오류: RESOURCE_NOT_FOUND, MEDIA_NOT_FOUND",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RESOURCE_NOT_FOUND",
+              "MEDIA_NOT_FOUND"
+            ]
+          },
+          "422": {
+            "description": "오류: VALIDATION_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "VALIDATION_ERROR"
+            ]
+          },
+          "429": {
+            "description": "오류: RATE_LIMITED",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RATE_LIMITED"
+            ]
+          },
+          "500": {
+            "description": "오류: INTERNAL_ERROR",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "INTERNAL_ERROR"
+            ]
+          },
+          "503": {
+            "description": "오류: DEPENDENCY_UNAVAILABLE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "DEPENDENCY_UNAVAILABLE"
+            ]
+          },
+          "416": {
+            "description": "오류: RANGE_NOT_SATISFIABLE",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^bytes \\*/[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "description": "nginx 내부 전달 뒤 실패한 경우 프록시 오류 텍스트/HTML일 수 있음."
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "x-error-codes": [
+              "RANGE_NOT_SATISFIABLE"
+            ]
+          },
+          "206": {
+            "description": "부분 바이트 영상",
+            "headers": {
+              "X-Request-ID": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string",
+                  "const": "bytes"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^bytes [0-9]+-[0-9]+/[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryMedia"
+                }
+              }
+            }
+          }
+        },
+        "x-required-roles": [
+          "user",
+          "admin"
+        ],
+        "x-access-policy": "로그인한 사용자(관리자·사용자). 전역 카메라만.",
+        "x-response-model": null,
+        "description": "로그인한 사용자 누구나. Range 요청을 받는다. 화면은 (지금 - starts_at) 위치를 재생한다.",
+        "x-response-class": "FileResponse / nginx X-Accel-Redirect"
+      }
     }
   },
   "components": {
@@ -28163,7 +29693,9 @@
               "reconnecting",
               "stopped",
               "failed",
-              "unknown"
+              "unknown",
+              "waiting",
+              "ended"
             ]
           },
           "heartbeat_at": {
@@ -28222,7 +29754,7 @@
           "blocked_reason"
         ],
         "additionalProperties": false,
-        "description": "캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분."
+        "description": "캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분. 시연용 실시간 영상은 시작 전 waiting(LIVE_NOT_STARTED), 끝난 뒤 ended(LIVE_ENDED). 둘은 장애가 아니라 전체 상태 watching에 포함된다."
       },
       "WatchState": {
         "type": "object",
@@ -28704,7 +30236,8 @@
             ]
           },
           "has_stream": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "스트림 주소나 시연용 실시간 영상이 있으면 true(감시 대상). 주소는 응답에 넣지 않는다."
           },
           "version": {
             "type": "integer",
@@ -28719,6 +30252,16 @@
             "type": "string",
             "description": "시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422.",
             "format": "date-time"
+          },
+          "live_video": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraLiveVideo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -28731,6 +30274,7 @@
           "field_of_view_deg",
           "edge_node_map",
           "has_stream",
+          "live_video",
           "version",
           "created_at",
           "updated_at"
@@ -30259,6 +31803,77 @@
             "description": "새 사건의 마지막 목격 시각 추천값(가장 이른 영상 시작)"
           }
         }
+      },
+      "CameraLiveVideo": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "시연용 실시간 영상. starts_at 전에는 감시 대기, 그 뒤로는 (지금 - starts_at) 위치를 실시간 속도로 감시하고, ends_at에 멈춘다(반복 없음). 화면은 같은 위치를 재생해 실시간 카메라처럼 보여 준다.",
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration_s": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "playback_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at",
+          "ends_at",
+          "duration_s",
+          "playback_url"
+        ]
+      },
+      "LiveVideoUpload": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "mp4·mov·avi·mkv. 서버가 브라우저용 H.264 MP4로 바꿔 저장한다(감시 워커와 화면이 같은 파일을 쓴다). 크기 제한은 영상 업로드와 같다(system_settings.max_upload_bytes).",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "실시간 재생을 시작할 시각. 시간대 필수."
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "file",
+          "starts_at",
+          "expected_version"
+        ]
+      },
+      "LiveVideoPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "starts_at",
+          "expected_version"
+        ]
       }
     }
   },
@@ -31017,6 +32632,18 @@
         501
       ],
       "description": "강조 파일 생성 기능 미구현."
+    },
+    "LIVE_VIDEO_NOT_SET": {
+      "http_statuses": [
+        409
+      ],
+      "description": "카메라에 올린 시연용 실시간 영상이 없다."
+    },
+    "VIDEO_TRANSCODE_FAILED": {
+      "http_statuses": [
+        422
+      ],
+      "description": "올린 영상을 재생용 MP4로 바꾸지 못했다."
     }
   },
   "x-task-error-codes": {
@@ -31203,6 +32830,17 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.5.0",
+      "date": "2026-12-05",
+      "changes": [
+        "PUT·PATCH·DELETE /api/cameras/{node_id}/live-video 추가(관리자): 카메라에 영상을 올리고 시작 시각을 정하면 그 시각부터 실시간 카메라처럼 감시한다(시작 전 대기, 끝나면 멈춤)",
+        "GET /api/cameras/{node_id}/live-video/stream 추가: 화면에서 같은 위치를 재생한다",
+        "Camera.live_video(CameraLiveVideo) 추가, has_stream은 시연용 영상도 포함",
+        "WatchCameraStatus.status에 waiting, ended 추가",
+        "스키마 CameraLiveVideo, LiveVideoUpload, LiveVideoPatch 추가"
+      ]
+    },
     {
       "version": "1.4.0",
       "date": "2026-12-05",
