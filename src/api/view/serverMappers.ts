@@ -12,6 +12,7 @@ import type {
   S,
   ServerCase,
   ServerSystemSettings,
+  ServerDemoTimeAlignment,
   ServerVideoStats,
   VideoStatusCounts,
 } from '@/api/server';
@@ -40,6 +41,7 @@ import type {
   TrackPointView,
   UserView,
   VideoStatsView,
+  DemoAlignView,
   VideoPersonView,
   VideoView,
   WatchView,
@@ -638,6 +640,16 @@ const toCameraStats = (c: VideoStatusCounts): CameraVideoStats => ({
   processing: c.running,
   done: c.done,
   failed: c.failed,
+});
+
+export const fromServerDemoAlign = (r: ServerDemoTimeAlignment): DemoAlignView => ({
+  shiftSeconds: r.shift_s,
+  videoCount: r.video_count,
+  decisionCount: r.decision_count,
+  caseIds: r.case_ids.map(idView),
+  earliestStart: r.earliest_start_at,
+  latestEnd: r.latest_end_at,
+  suggestedLastSeenAt: r.suggested_last_seen_at,
 });
 
 export const fromServerVideoStats = (s: ServerVideoStats): VideoStatsView => ({

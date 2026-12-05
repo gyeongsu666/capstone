@@ -16,6 +16,7 @@ import type {
 } from '@/api/server';
 import {
   fromServerAudit,
+  fromServerDemoAlign,
   fromServerDeletionCandidate,
   fromServerRetention,
   fromServerSettingsForm,
@@ -270,6 +271,29 @@ export function useUpdateVideo() {
     onSuccess: () => {
       invalidate();
       qc.invalidateQueries({ queryKey: ['tracking'] });
+    },
+  });
+}
+
+/**
+ * 시연 시각 맞추기(시연 도구, 관리자). 전역 녹화 영상과 그 장면·판단·사건 마지막 목격 시각을
+ * 같은 만큼 옮겨 가장 늦게 끝나는 영상의 끝을 지금 - endOffsetSeconds로 맞춘다.
+ * 서버 설정 DEMO_TOOLS_ENABLED=true일 때만 동작(꺼져 있으면 403 DEMO_TOOLS_DISABLED).
+ */
+export function useAlignDemoTimes() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateVideos();
+  return useMutation({
+    mutationFn: async (endOffsetSeconds: number = 60) =>
+      fromServerDemoAlign(
+        await request<S['DemoTimeAlignment']>('POST', '/admin/demo/time-alignment', {
+          body: { end_offset_s: endOffsetSeconds } satisfies S['DemoTimeAlignmentRequest'],
+        }),
+      ),
+    onSuccess: () => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: ['tracking'] });
+      qc.invalidateQueries({ queryKey: queryKeys.cases.all });
     },
   });
 }

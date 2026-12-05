@@ -460,6 +460,19 @@ export interface VideoStatsView {
   asOf: string;
 }
 
+/** 시연 시각 맞추기 결과(시연 도구) */
+export interface DemoAlignView {
+  /** 옮긴 시간(초). 양수면 나중으로 */
+  shiftSeconds: number;
+  videoCount: number;
+  decisionCount: number;
+  caseIds: string[];
+  earliestStart: string;
+  latestEnd: string;
+  /** 새 사건의 마지막 목격 시각 추천값(가장 이른 영상 시작) */
+  suggestedLastSeenAt: string;
+}
+
 export type RoleView = 'admin' | 'user';
 
 export interface UserView {

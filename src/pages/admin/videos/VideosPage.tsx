@@ -23,6 +23,7 @@ import { PageHeader } from '@/app/layout/PageHeader';
 import { AnalysisStatusBadge } from '@/components/StatusBadge';
 import { PRIMARY, statusColor } from '@/theme';
 import { formatDateTime } from '@/utils/format';
+import { DemoAlignButton } from '@/pages/admin/videos/DemoAlignButton';
 import { UploadDrawer } from '@/pages/admin/videos/UploadDrawer';
 import { VideoCameraMap } from '@/pages/admin/videos/VideoCameraMap';
 import { VideoEditModal } from '@/pages/admin/videos/VideoEditModal';
@@ -205,9 +206,12 @@ export function VideosPage() {
         title="영상 등록·분석"
         summary={stats ? `전체 녹화 영상 ${stats.total}개` : undefined}
         extra={
-          <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploading({})}>
-            영상 등록
-          </Button>
+          <Space>
+            <DemoAlignButton />
+            <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploading({})}>
+              영상 등록
+            </Button>
+          </Space>
         }
       />
       <TableFrame>

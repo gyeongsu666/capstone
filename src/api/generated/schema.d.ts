@@ -1066,6 +1066,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/demo/time-alignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 시연 시각 맞추기(시연 도구)
+         * @description 시연 전용(서버 설정 DEMO_TOOLS_ENABLED=true일 때만). 전역 녹화 영상(사건 영상 제외)을 모두 같은 만큼 옮겨, 가장 늦게 끝나는 영상의 끝이 지금 - end_offset_s가 되게 한다. 카메라 사이 간격은 그대로다. 함께 옮기는 것: 그 영상들의 장면(트랙렛) 시각, 그 장면을 가리키는 판단의 관찰 시각, 그 장면을 판단·기준 대상으로 쓴 사건의 마지막 목격 시각. 그 장면이 후보였던 검색은 낡은 검색이 된다. 감사 로그 DEMO_TIME_ALIGN. 응답의 suggested_last_seen_at(가장 이른 영상 시작)을 새 사건의 마지막 목격 시각으로 쓰면 된다.
+         */
+        post: operations["align_demo_times"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2368,6 +2388,29 @@ export interface components {
              * @description 시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422.
              */
             recorded_start_at?: string;
+        };
+        /** @description 시연 시각 맞추기. 가장 늦게 끝나는 영상의 끝을 지금보다 end_offset_s초 앞으로 둔다. */
+        DemoTimeAlignmentRequest: {
+            /** @default 60 */
+            end_offset_s: number;
+        };
+        DemoTimeAlignment: {
+            /** @description 옮긴 시간(초). 양수면 나중으로 */
+            shift_s: number;
+            video_count: number;
+            tracklet_count: number;
+            decision_count: number;
+            /** @description 마지막 목격 시각을 함께 옮긴 사건 */
+            case_ids: number[];
+            /** Format: date-time */
+            earliest_start_at: string;
+            /** Format: date-time */
+            latest_end_at: string;
+            /**
+             * Format: date-time
+             * @description 새 사건의 마지막 목격 시각 추천값(가장 이른 영상 시작)
+             */
+            suggested_last_seen_at: string;
         };
     };
     responses: never;
@@ -11996,6 +12039,126 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                     "text/plain": string;
                     "text/html": string;
+                };
+            };
+        };
+    };
+    align_demo_times: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다. */
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoTimeAlignmentRequest"];
+            };
+        };
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoTimeAlignment"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 에러: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID, DEMO_TOOLS_DISABLED */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 에러: VIDEO_ANALYSIS_IN_PROGRESS, NO_DEMO_VIDEOS */
+            409: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR, CAMERA_NOT_FOUND, INVALID_RECORDED_START_AT */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

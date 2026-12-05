@@ -85,8 +85,13 @@ export function CameraPanel({
         },
       });
     } else {
+      // 위치는 옮겼을 때만 보낸다. 영상·판단 기록이 있는 카메라는 서버가 위치 변경을 막으므로,
+      // 같은 위치를 함께 보내면 이름만 고쳐도 저장이 거절된다.
+      const moved =
+        Math.abs(location.lat - camera.location.lat) > 1e-7 ||
+        Math.abs(location.lng - camera.location.lng) > 1e-7;
       update.mutate(
-        { id: camera.id, version: camera.version, ...body },
+        { id: camera.id, version: camera.version, ...body, location: moved ? location : undefined },
         {
           onSuccess: () => {
             message.success(`${body.code || body.name} 카메라를 고쳤어요.`);

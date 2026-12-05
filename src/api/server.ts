@@ -24,6 +24,7 @@ export type ServerCasePatch = S['CasePatch'];
 export type ServerPendingCount = S['PendingAlertCount'];
 export type VideoStatusCounts = S['VideoStatusCounts'];
 export type ServerVideoStats = S['VideoStats'];
+export type ServerDemoTimeAlignment = S['DemoTimeAlignment'];
 export type ServerDecisionReverseRequest = S['DecisionReverseRequest'];
 export type ServerSystemSettings = S['SystemSettings'];
 export type ServerSystemSettingsPatch = S['SystemSettingsPatch'];
