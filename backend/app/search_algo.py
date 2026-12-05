@@ -4,7 +4,8 @@ B 시공간 필터: 기준점(마지막 확정 장면 또는 최초 목격)에�
   최소 이동 시간 = d / 유형별 최대 보행 속도. 앞으로 검색이면 기준 시각 이후, 뒤로 검색이면 이전 장면만.
   가용 시간(기준 시각과 장면 시각의 차) ≥ 최소 이동 시간이면 time_feasible=true.
 C R5 포함 규칙(모든 후보는 사건 유사도 기준 이상):
-  true → 포함 / false → out_of_filter_threshold가 있고 max(기준, 예외 기준) 이상일 때만(TIME_REVIEW_REQUIRED)
+  true → 포함 / false → 모자란 시간이 시계 오차 여유(CLOCK_TOLERANCE_S) 안이면 포함(TIME_REVIEW_REQUIRED, 카메라 시계가
+  수십 초 틀려도 같은 사람이 빠지지 않게), 그보다 크면 out_of_filter_threshold가 있고 max(기준, 예외 기준) 이상일 때만
   / null(경로 정보 없음) → 포함(MANUAL_REVIEW_REQUIRED, ROUTE_UNKNOWN)
 D 경로 일관성: 기준 장면의 이탈 노드·후보의 진입 노드(앞으로) 또는 후보의 이탈 노드·기준 장면의 진입 노드(뒤로)가
   최단 경로 위에 있는지. 어긋나면 순위만 낮춘다(전용 코드 없음, summary에 적음).
@@ -18,6 +19,7 @@ from datetime import datetime
 
 ROUTE_MISMATCH_PENALTY = 0.05
 TIME_REVIEW_PENALTY = 0.02
+CLOCK_TOLERANCE_S = 60.0  # 카메라 시계 오차 여유. 최소 이동 시간보다 이만큼 덜 걸려도 빼지 않고 '시간 확인 필요'로 둔다
 
 
 @dataclass
@@ -132,7 +134,8 @@ def evaluate(
         else:
             min_travel = (d + anchor.extra_m) / max_speed_mps
             feasible = available >= min_travel
-        if feasible is False:
+        clock = feasible is False and available + CLOCK_TOLERANCE_S >= min_travel  # 시계 오차 여유 안
+        if feasible is False and not clock:
             limit = None if out_of_filter_threshold is None else max(threshold, out_of_filter_threshold)
             if limit is None or row.similarity < limit:
                 continue
@@ -148,6 +151,8 @@ def evaluate(
             codes.append("TIME_REVIEW_REQUIRED")
             text = (f"도보 최소 {minutes(min_travel)}인데 기준 {minutes(available)} 전(시간 확인 필요)" if before
                     else f"도보 최소 {minutes(min_travel)}인데 {minutes(available)} 만에 나타남(시간 확인 필요)")
+            if clock:
+                text += f" · {minutes(min_travel - available)} 차이라 카메라 시계 오차일 수 있음"
         else:
             codes += ["ROUTE_UNKNOWN", "MANUAL_REVIEW_REQUIRED"]
             text = "도보 경로 정보가 없어 이동 시간을 판단할 수 없음(직접 확인)"

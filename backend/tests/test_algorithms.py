@@ -53,8 +53,8 @@ def run(rows, oof=None, **anchor_kw):
 
 def test_time_feasibility_uses_max_speed_minimum_travel_time():
     # 카메라 3까지 200m, 최대 2m/s → 최소 100초
-    out = run([row(1, 3, 150, 0.7), row(2, 3, 50, 0.7)])
-    assert [s.row.tracklet_id for s in out] == [1]  # 50초 만에 나타난 후보는 예외 기준이 없어 빠진다
+    out = run([row(1, 3, 150, 0.7), row(2, 3, 30, 0.7)])
+    assert [s.row.tracklet_id for s in out] == [1]  # 30초 만에(70초 모자람, 시계 오차 여유 60초 밖) 나타난 후보는 빠진다
     s = out[0]
     assert s.time_feasible is True and s.minimum_travel_time_s == 100.0 and s.available_time_s == 150.0
     assert s.reason_codes == ["APPEARANCE_MATCH", "TIME_FEASIBLE"]
@@ -62,7 +62,7 @@ def test_time_feasibility_uses_max_speed_minimum_travel_time():
 
 
 def test_r5_out_of_filter_exception_needs_both_thresholds():
-    rows = [row(1, 3, 50, 0.84), row(2, 3, 50, 0.86)]
+    rows = [row(1, 3, 30, 0.84), row(2, 3, 30, 0.86)]  # 70초 모자람(시계 오차 여유 밖)
     assert [s.row.tracklet_id for s in run(rows, oof=0.85)] == [2]
     s = run(rows, oof=0.85)[0]
     assert s.time_feasible is False and "TIME_REVIEW_REQUIRED" in s.reason_codes
@@ -209,13 +209,13 @@ def test_find_route_reuses_open_tmap_client(monkeypatch):
 
 def test_all_direction_checks_both_sides_and_keeps_query_scene():
     # 기준 장면: 카메라 1, T0~T0+5초. 카메라 3까지 200m, 최소 100초
-    rows = [row(12, 3, 150, 0.7), row(11, 1, 0, 0.9), row(10, 3, -300, 0.8), row(13, 3, -60, 0.8)]
+    rows = [row(12, 3, 150, 0.7), row(11, 1, 0, 0.9), row(10, 3, -300, 0.8), row(13, 3, -40, 0.8)]
     g = line_graph()
     anchor = Anchor(node_id=1, time=T0 + timedelta(seconds=5), direction="all", start_time=T0, query_tracklet_id=11)
     dist, prev = dijkstra(g, 1)
     paths = {c: path_nodes(prev, c) for c in (1, 2, 3, 4)}
     out = evaluate(rows, anchor, dist, paths, max_speed_mps=2.0, threshold=0.6, out_of_filter_threshold=None)
-    assert [s.row.tracklet_id for s in out] == [10, 11, 12]  # 55초 전에 끝난 13은 시간이 안 맞아 빠지고, 시각 순
+    assert [s.row.tracklet_id for s in out] == [10, 11, 12]  # 35초 전에 끝난 13은 65초 모자라 빠지고, 시각 순
     before, query, after = out
     assert before.time_feasible is True and before.available_time_s == 295.0 and "기준 4.9분 전" in before.summary
     assert query.is_query_scene is True and query.summary.startswith("기준 장면")
@@ -272,3 +272,15 @@ def test_absent_camera_blocks_high_and_mid_but_side_path_and_low_remain():
     assert not shapes[0].contains(beyond) and not shapes[1].contains(beyond) and shapes[2].contains(beyond)
     assert shapes[1].contains(Point(126.0005, 34.0005))  # 샛길(1→4)은 중간 단계에도 남는다
     assert shapes[2].buffer(1e-6).contains(shapes[1])  # 낮음이 중간을 감싼다
+
+
+def test_clock_tolerance_keeps_slightly_early_scene_for_review():
+    # 최소 100초인데 50초 만에: 50초 모자람 → 시계 오차 여유(60초) 안이라 예외 기준 없이도 '시간 확인 필요'로 남는다
+    out = run([row(1, 3, 50, 0.7), row(2, 3, 39, 0.7)])  # 39초: 61초 모자람 → 빠짐
+    assert [s.row.tracklet_id for s in out] == [1]
+    s = out[0]
+    assert s.time_feasible is False and "TIME_REVIEW_REQUIRED" in s.reason_codes
+    assert "카메라 시계 오차일 수 있음" in s.summary and "50초 차이" in s.summary
+    # 같은 시각의 시간이 맞는 후보보다는 뒤(감점)
+    both = run([row(3, 3, 50, 0.7), row(4, 3, 50, 0.69)], direction="forward")
+    assert all(x.time_feasible is False for x in both)

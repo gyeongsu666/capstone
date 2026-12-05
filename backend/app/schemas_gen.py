@@ -1089,7 +1089,7 @@ class AvailableTimeS(RootModel[float]):
 
 class CandidateReason(BaseModel):
     """
-    R5 포함 규칙. 모든 후보는 사건 similarity_threshold 이상. time_feasible=true: 기본 기준 이상이면 포함. time_feasible=false: out_of_filter_threshold가 있고 similarity >= max(similarity_threshold, out_of_filter_threshold)일 때만 포함, TIME_REVIEW_REQUIRED. time_feasible=null(경로를 찾지 못해 판정 불가): 기본 기준 이상이면 포함, MANUAL_REVIEW_REQUIRED와 ROUTE_UNKNOWN. 시간 조건은 최대 보행 속도 기반 최소 이동 시간으로 판단한다(고정 여유 시간·확인 요청 기준 없음). 방향 불일치 등은 전용 코드 없이 순위와 summary에만 반영한다.
+    R5 포함 규칙. 모든 후보는 사건 similarity_threshold 이상. time_feasible=true: 기본 기준 이상이면 포함. time_feasible=false: out_of_filter_threshold가 있고 similarity >= max(similarity_threshold, out_of_filter_threshold)일 때만 포함, TIME_REVIEW_REQUIRED. time_feasible=null(경로를 찾지 못해 판정 불가): 기본 기준 이상이면 포함, MANUAL_REVIEW_REQUIRED와 ROUTE_UNKNOWN. 시간 조건은 최대 보행 속도 기반 최소 이동 시간으로 판단한다. 단, 모자란 시간이 60초 이하면 카메라 시계 오차일 수 있어 예외 기준 없이도 포함한다(TIME_REVIEW_REQUIRED, summary에 '카메라 시계 오차일 수 있음'). 방향 불일치 등은 전용 코드 없이 순위와 summary에만 반영한다.
     """
 
     model_config = ConfigDict(

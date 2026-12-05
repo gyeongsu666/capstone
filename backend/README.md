@@ -108,7 +108,7 @@ ssh -N -L 18080:127.0.0.1:18080 <서버 계정>@<서버 주소>
 |---|---|---|
 | A 도보 그래프 | 노드 쌍마다 경로 제공자로 거리·시간·경로선 계산(우회율 1.8 초과 = 우회 의심, 관리자 보정은 덮어쓰지 않음). 검색·범위는 유효 거리(거리 × 보정 계수)로 Dijkstra | `walkgraph.py`, `walk_route.py`, `walk_worker.py` |
 | B 시공간 필터 | 기준점(확정 장면 또는 최초 목격)에서 카메라까지 최단 유효 거리 ÷ 유형별 최대 보행 속도 = 최소 이동 시간. 가용 시간 ≥ 최소 이동 시간이면 시간상 가능 | `search_algo.py` |
-| C R5 포함 규칙 | 시간상 불가능한 후보는 `out_of_filter_threshold`가 있고 두 기준을 모두 넘을 때만(TIME_REVIEW_REQUIRED), 경로 정보 없음은 포함(MANUAL_REVIEW_REQUIRED) | `search_algo.py` |
+| C R5 포함 규칙 | 시간상 불가능한 후보는 모자란 시간이 60초 이하(카메라 시계 오차 여유)이거나, `out_of_filter_threshold`가 있고 두 기준을 모두 넘을 때만(TIME_REVIEW_REQUIRED), 경로 정보 없음은 포함(MANUAL_REVIEW_REQUIRED) | `search_algo.py` |
 | D 경로 일관성 | 기준 장면 이탈 노드·후보 진입 노드가 최단 경로 위에 있는지. 어긋나면 순위만 낮춤 | `search_algo.py` |
 | E 확인 루프 | 판단은 사건 잠금 안에서 검색 낡음·중복·버전 검사. 판단마다 기준 판단(depends_on) 기록 → '예' 번복 시 후속 장면 재확인 필요, 예·아니오 번복은 검색 무효화, 보류 번복은 무효화 안 함 | `routers/search.py` |
 | F 동선 | 유효 확정 장면을 관찰 시각 순으로, 사이는 도보 최단 경로선(추정)·평소 속도 소요 시간 | `routers/search.py` |
