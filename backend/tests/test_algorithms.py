@@ -241,3 +241,34 @@ def test_area_reports_road_data_edges_outside_import_bbox_only():
     short = compute_area(g, 1, g.nodes[1], dist=dist, reach_m=150.0, extra_m=0.0, ratios=[0.5, 0.8, 1.0], buffer_m=10.0,
                          elapsed_s=125.0, hazards=[], edge_nodes=[-2])
     assert short.data_edges == []
+
+
+def test_absent_camera_blocks_high_and_mid_but_side_path_and_low_remain():
+    from shapely.geometry import Point, shape
+
+    from app.area_algo import compute_area, penalized_distances
+    from app.walkgraph import camera_block_nodes
+
+    # 1 ─91m─ 3(안 찍힌 카메라) ─91m─ 5, 돌아가는 샛길 1 ─ 4 ─ 5(카메라 없음)
+    g = Graph()
+    g.nodes = {1: (126.0, 34.0), 3: (126.001, 34.0), 5: (126.002, 34.0), 4: (126.001, 34.001)}
+    g.kinds = {1: "camera", 3: "camera", 5: "waypoint", 4: "waypoint"}
+    g.add_edge(EdgeInfo(1, 1, 3, 91.0, 91.0, 76.0, [g.nodes[1], g.nodes[3]]))
+    g.add_edge(EdgeInfo(2, 3, 5, 91.0, 91.0, 76.0, [g.nodes[3], g.nodes[5]]))
+    g.add_edge(EdgeInfo(3, 1, 4, 143.0, 143.0, 119.0, [g.nodes[1], g.nodes[4]]))
+    g.add_edge(EdgeInfo(4, 4, 5, 143.0, 143.0, 119.0, [g.nodes[4], g.nodes[5]]))
+    silent = {3}
+    assert camera_block_nodes(g, silent) == {3}
+    dist, prev = dijkstra(g, 1)
+    soft = penalized_distances(dist, prev, 1, silent_cameras=silent)
+    bdist, bprev = dijkstra(g, 1, blocked=camera_block_nodes(g, silent))
+    assert 3 not in bdist and bdist[5] == 286.0  # 카메라를 피해 샛길로만
+    strict = penalized_distances(bdist, bprev, 1)
+    soft = {n: min(d, strict.get(n, d)) for n, d in soft.items()}
+    res = compute_area(g, 1, g.nodes[1], dist=soft, strict_dist=strict, reach_m=400.0, extra_m=0.0,
+                       ratios=[0.5, 0.8, 1.0], buffer_m=5.0, elapsed_s=330.0, hazards=[])
+    shapes = [shape(l["geometry"]) for l in res.levels]
+    beyond = Point(126.0012, 34.0)  # 카메라 3 바로 너머(5 쪽)
+    assert not shapes[0].contains(beyond) and not shapes[1].contains(beyond) and shapes[2].contains(beyond)
+    assert shapes[1].contains(Point(126.0005, 34.0005))  # 샛길(1→4)은 중간 단계에도 남는다
+    assert shapes[2].buffer(1e-6).contains(shapes[1])  # 낮음이 중간을 감싼다

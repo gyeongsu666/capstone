@@ -2,7 +2,8 @@
 
 1. 도달 거리 R = 경과 시간 × 유형별 평소 보행 속도. 단계 k의 거리 = R × area_level_ratios[k](누적: r1 < r2 < r3 = 1)
 2. 기준 노드에서 도보 그래프 최단 유효 거리 → 간선마다 양 끝에서 남은 거리만큼 경로선을 잘라 모은다(길을 따라 퍼짐, 동심원 아님)
-3. 이탈 방향이 아닌 쪽, 찍혔어야 할 카메라에 나타나지 않은 쪽 너머는 거리를 늘려(벌점) 단계를 낮춘다
+3. 이탈 방향이 아닌 쪽은 거리를 늘린다(벌점). 찍혔어야 할 카메라에 나타나지 않았으면 높음·중간 단계는
+   그 카메라 지점을 막고 다시 잰 거리(strict_dist)를 쓰고(샛길은 남음), 낮음 단계만 벌점 거리로 그 너머를 남긴다
 4. 모은 선을 area_buffer_m만큼 버퍼·합집합 → 단계별 면. 위험 지역과 겹침 판정, 우선 구역 순위
 5. 길 지도를 가져온 범위 밖의 막다른 길 끝(그 너머 길을 안 가져와서 끊긴 곳)에 닿고도 거리가 남으면
    data_edges로 알려 준다(그 너머는 범위에 넣지 않는다). 범위 안의 막다른 길(건물 앞 등)은 실제 끝이라 알리지 않는다
@@ -132,14 +133,17 @@ def compute_area(
     g: Graph, basis_node: int, basis_point: tuple[float, float], *,
     dist: dict[int, float], reach_m: float, extra_m: float, ratios: list[float], buffer_m: float,
     elapsed_s: float, hazards: list[Hazard], exit_known: bool = False, edge_nodes: list[int] = (),
+    strict_dist: dict[int, float] | None = None,
 ) -> AreaResult:
+    """strict_dist가 있으면 높음·중간 단계에 쓴다(안 찍힌 카메라를 막은 거리). 낮음 단계는 항상 dist."""
     fwd, inv = projector(*basis_point)
+    level_dist = [strict_dist if strict_dist is not None and k < len(ratios) else dist for k in range(1, len(ratios) + 1)]
     start = Point(fwd(*basis_point))
     result = AreaResult()
     level_shapes = []
     for k, ratio in enumerate(ratios, 1):
         budget = max(0.0, reach_m * ratio - extra_m)
-        pieces = reachable_lines(g, dist, budget, fwd) if budget > 0 else []
+        pieces = reachable_lines(g, level_dist[k - 1], budget, fwd) if budget > 0 else []
         geom = unary_union([p.buffer(buffer_m) for p in pieces] + [start.buffer(buffer_m)])
         level_shapes.append(geom)
         result.levels.append({"level": k, "label": LEVEL_LABELS[k], "geometry": to_geojson(geom, inv),
@@ -149,13 +153,12 @@ def compute_area(
     budgets = [max(0.0, reach_m * ratio - extra_m) for ratio in ratios]
     edges = []
     for nid in edge_nodes:
-        d = dist.get(nid, math.inf)
-        level = next((k for k, b in enumerate(budgets, 1) if d < b), None)
+        level = next((k for k, b in enumerate(budgets, 1) if level_dist[k - 1].get(nid, math.inf) < b), None)
         if level is None:
             continue
         lon, lat = g.nodes[nid]
         edges.append({"location": {"type": "Point", "coordinates": [round(lon, 7), round(lat, 7)]},
-                      "level": level, "remaining_m": round(budgets[-1] - d, 1)})
+                      "level": level, "remaining_m": round(budgets[-1] - dist.get(nid, math.inf), 1)})
     result.data_edges = sorted(edges, key=lambda x: (x["level"], -x["remaining_m"]))
 
     overlaps = []

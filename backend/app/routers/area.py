@@ -12,9 +12,11 @@ from app.auth import AuthContext, load_case, require_user, utcnow
 from app.db import get_db
 from app.errors import ApiError
 from app.geo import as_geojson, haversine_m, lon_lat, parse_geojson
-from app.models import Case, Decision, HazardZone, Node, SystemSettings, Tracklet, TrackletEmbedding, Video
+from app.models import (
+    Case, Decision, HazardZone, Node, SystemSettings, Tracklet, TrackletEmbedding, Video, WatchAlert, WatchCoverage,
+)
 from app.serializers import dump
-from app.walkgraph import dijkstra, load_graph
+from app.walkgraph import camera_block_nodes, dijkstra, load_graph
 
 router = APIRouter(tags=["동선·범위"])
 LONG_ELAPSED_S = 6 * 3600
@@ -34,7 +36,9 @@ def _parse_as_of(as_of: str | None) -> datetime:
 
 def silent_cameras(db: Session, case: Case, graph, dist: dict[int, float], basis_time: datetime, as_of: datetime,
                    max_speed: float, basis_node: int) -> set[int]:
-    """기준 이후 지나갔다면 찍혔어야 할 카메라(그 시간대 분석된 영상이 있는데 확정 장면이 없음)."""
+    """기준 이후 지나갔다면 찍혔어야 할 카메라.
+    그 시간대(도착 가능 시각 ~ 지금)를 분석된 녹화 영상이나 실시간 감시(watch_coverage)가 덮었는데,
+    비슷한 장면도 감시 알림도 없는 카메라."""
     out = set()
     for cam_id in [n for n, k in graph.kinds.items() if k == "camera" and n != basis_node and n in dist]:
         arrive = basis_time + timedelta(seconds=dist[cam_id] / max_speed)
@@ -46,6 +50,15 @@ def silent_cameras(db: Session, case: Case, graph, dist: dict[int, float], basis
             Video.recorded_start_at + func.make_interval(0, 0, 0, 0, 0, 0, Video.duration_s) >= arrive,
             (Video.case_id.is_(None)) | (Video.case_id == case.id)))
         if not covered:
+            covered = db.scalar(select(exists().where(
+                WatchCoverage.case_id == case.id, WatchCoverage.camera_id == cam_id,
+                WatchCoverage.started_at <= as_of, WatchCoverage.ended_at >= arrive)))
+        if not covered:
+            continue
+        alerted = db.scalar(select(exists().where(
+            WatchAlert.case_id == case.id, WatchAlert.camera_id == cam_id, WatchAlert.status != "rejected",
+            WatchAlert.detected_at >= arrive, WatchAlert.detected_at <= as_of)))
+        if alerted:
             continue
         # 확정만 보면 '아직 확인 안 한 비슷한 사람'이 있는 카메라까지 부재로 친다 →
         # 도착 가능 시각 이후 기준 유사도 이상인 트랙렛이 하나도 없을 때만 부재로 본다('아니오'로 뺀 것은 제외)
@@ -95,11 +108,17 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
     dist, prev = dijkstra(graph, node_id)
     silent = silent_cameras(db, case, graph, dist, basis_time, now, max_speed, node_id)
     pdist = penalized_distances(dist, prev, node_id, exit_node=exit_node, silent_cameras=silent)
+    # 높음·중간: 안 찍힌 카메라 지점을 막고 다시 계산(카메라를 지나지 않는 샛길은 남는다). 낮음: 감점만(피해 갔을 가능성)
+    strict = pdist
+    if silent:
+        bdist, bprev = dijkstra(graph, node_id, blocked=camera_block_nodes(graph, silent))
+        strict = penalized_distances(bdist, bprev, node_id, exit_node=exit_node)
+        pdist = {n: min(d, strict.get(n, d)) for n, d in pdist.items()}  # 낮음이 높음·중간을 항상 감싸게
 
     elapsed = max(0.0, (now - basis_time).total_seconds())
     hazards = [Hazard(z.id, z.name, z.severity, parse_geojson(gj))
                for z, gj in db.execute(select(HazardZone, as_geojson(HazardZone.area)).order_by(HazardZone.id)).all()]
-    result = compute_area(graph, node_id, lon_lat(location), dist=pdist, reach_m=elapsed * speed, extra_m=extra_m,
+    result = compute_area(graph, node_id, lon_lat(location), dist=pdist, strict_dist=strict, reach_m=elapsed * speed, extra_m=extra_m,
                           ratios=ratios, buffer_m=settings.area_buffer_m, elapsed_s=elapsed, hazards=hazards,
                           exit_known=exit_node is not None, edge_nodes=data_edge_nodes(graph))
 
@@ -107,9 +126,10 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
     if graph.needs_manual:
         warnings.append({"code": "ROUTE_PARTIAL", "message": f"보정이 필요한 도보 구간 {graph.needs_manual}개는 계산에서 빠졌어요.",
                          "related_video_ids": []})
+    names = dict(db.execute(select(Node.id, Node.name).where(Node.id.in_(silent))).all()) if silent else {}
     if silent:
-        names = dict(db.execute(select(Node.id, Node.name).where(Node.id.in_(silent))).all())
-        warnings.append({"code": "ABSENCE_APPLIED", "message": f"{', '.join(sorted(names.values()))}에 나타나지 않아 그 너머 범위를 낮췄어요.",
+        warnings.append({"code": "ABSENCE_APPLIED",
+                         "message": f"{', '.join(sorted(names.values()))}에 나타나지 않아 그 너머는 낮음 범위에만 넣었어요.",
                          "related_video_ids": []})
     if result.data_edges:
         warnings.append({"code": "ROUTE_DATA_EDGE",
@@ -121,6 +141,8 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
         "case_id": case.id, "case_version": case.version, "calculated_at": utcnow(), "as_of": now,
         "basis_decision_id": str(basis.id) if basis else None, "basis_location": location, "basis_observed_at": basis_time,
         "walking_speed_mps": speed, "levels": result.levels, "hazard_overlaps": result.hazard_overlaps,
-        "priority_areas": result.priority_areas, "data_edges": result.data_edges, "warnings": warnings,
+        "priority_areas": result.priority_areas, "data_edges": result.data_edges,
+        "absent_cameras": [{"camera_id": c, "name": names[c]} for c in sorted(silent, key=lambda c: (names[c], c))],
+        "warnings": warnings,
     })
 

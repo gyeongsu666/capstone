@@ -2393,6 +2393,18 @@ class AreaDataEdge(BaseModel):
     ]
 
 
+class AreaAbsentCamera(BaseModel):
+    """
+    기준 이후 지나갔다면 찍혔어야 할 카메라. 그 시간대를 분석된 녹화 영상이나 실시간 감시가 덮었는데 비슷한 장면도 감시 알림도 없다.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    camera_id: Annotated[int, Field(ge=1, le=2147483647)]
+    name: str
+
+
 class Case(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -2499,6 +2511,12 @@ class SearchArea(BaseModel):
         list[AreaDataEdge],
         Field(
             description="범위가 닿은 '이 너머 길 정보 없음' 지점. 있으면 warnings에 ROUTE_DATA_EDGE도 붙는다. 길 지도가 없으면 빈 배열."
+        ),
+    ]
+    absent_cameras: Annotated[
+        list[AreaAbsentCamera],
+        Field(
+            description="안 찍힌 카메라. 높음·중간 단계는 이 카메라 지점을 지나는 길을 막고(카메라를 지나지 않는 샛길은 남김), 낮음 단계에만 그 너머를 넣는다. 있으면 warnings에 ABSENCE_APPLIED도 붙는다."
         ),
     ]
 

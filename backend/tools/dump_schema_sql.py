@@ -30,7 +30,7 @@ INSERT INTO retention_policy (id) VALUES (1);
 
 
 # 0001 이후 마이그레이션이 만든 테이블(각 마이그레이션의 .sql에 있다). 0001 출력에서는 뺀다
-LATER_TABLES = {"road_nodes", "road_edges"}  # 0002_road_graph
+LATER_TABLES = {"road_nodes", "road_edges", "watch_coverage"}  # 0002_road_graph, 0006_watch_coverage
 # 0001 이후 마이그레이션이 기존 테이블에 더한 열. 0001 출력에서는 뺀다
 LATER_COLUMNS = {
     "cameras": {"live_video_path", "live_starts_at", "live_duration_s"},  # 0003_live_video

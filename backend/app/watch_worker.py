@@ -8,6 +8,7 @@
 4. 유사도 기준 이상이면 알림(높음 기준 이상 high, 아니면 mid). 같은 트랙은 사건마다 한 번만(DB 고유 제약)
 5. 마지막 확정 지점에서 그 카메라까지 시간상 갈 수 있는지(B와 같은 방식)를 근거로 남긴다
 카메라 상태는 Redis 심박(watch:camera:<id>, 30초 만료)으로 API에 알린다.
+감시 중(watching)인 동안은 사건별로 그 카메라를 본 시간대를 watch_coverage에 남긴다(현재 위치 범위의 부재 근거).
 """
 import json
 import logging
@@ -24,13 +25,15 @@ from sqlalchemy.dialects.postgresql import insert
 from app.config import get_settings
 from app.db import session_scope
 from app.media import abs_path, rel_path
-from app.models import Camera, Case, Node, SystemSettings, WatchAlert
+from app.models import Camera, Case, Node, SystemSettings, WatchAlert, WatchCoverage
 from app.search_algo import minutes
 
 log = logging.getLogger("watch")
 SAMPLE_FPS = 4.0
 EVAL_AFTER_FRAMES = 3  # 트랙이 이만큼 보이면 한 번 평가
 HEARTBEAT_TTL = 30
+COVERAGE_EVERY_S = 10.0  # 감시 시간대 기록을 늘리는 간격
+COVERAGE_GAP_S = 20.0  # 이보다 오래 끊기면 새 구간(그 사이는 본 시간에서 빠진다)
 
 
 # ---------------------------------------------------------------- 순수 함수(테스트 대상)
@@ -67,6 +70,17 @@ def live_position(starts_at: datetime, duration_s: float, now: datetime) -> tupl
     if offset >= duration_s:
         return "ended", 0.0
     return "live", offset
+
+
+def extend_coverage(db, case_ids: list[int], camera_id: int, now: datetime, gap_s: float = COVERAGE_GAP_S) -> None:
+    """사건마다 이 카메라의 마지막 구간이 gap_s 안에 끝났으면 now까지 늘리고, 아니면 새 구간을 연다."""
+    for case_id in case_ids:
+        last = db.scalars(select(WatchCoverage).where(WatchCoverage.case_id == case_id, WatchCoverage.camera_id == camera_id)
+                          .order_by(WatchCoverage.ended_at.desc()).limit(1)).first()
+        if last is not None and last.ended_at <= now and (now - last.ended_at).total_seconds() <= gap_s:
+            last.ended_at = now
+        else:
+            db.add(WatchCoverage(case_id=case_id, camera_id=camera_id, started_at=now, ended_at=now))
 
 
 def cosine(a, b) -> float:
@@ -171,9 +185,12 @@ class CameraRunner(threading.Thread):
         self.evaluated: set[int] = set()
         self.seen: dict[int, int] = {}
         self.best: dict[int, tuple[float, object]] = {}
+        self.last_coverage = 0.0
 
     def heartbeat(self, status: str, reason: str | None = None, last_frame: datetime | None = None) -> None:
         self.seq += 1
+        if status == "watching":
+            self.record_coverage()
         payload = {"stream_session_id": str(self.session_id), "seq": self.seq, "status": status, "reason_code": reason,
                    "heartbeat_at": datetime.now(timezone.utc).isoformat(),
                    "last_frame_at": last_frame.isoformat() if last_frame else None}
@@ -181,6 +198,21 @@ class CameraRunner(threading.Thread):
             self.redis.set(f"watch:camera:{self.camera_id}", json.dumps(payload), ex=HEARTBEAT_TTL)
         except Exception:
             pass
+
+    def record_coverage(self) -> None:
+        """감시 중인 사건마다 이 카메라를 본 시간대를 늘린다(실패해도 감시는 계속)."""
+        now_m = time.monotonic()
+        if now_m - self.last_coverage < COVERAGE_EVERY_S:
+            return
+        self.last_coverage = now_m
+        case_ids = [wc.case_id for wc in self.shared["config"].cases]
+        if not case_ids:
+            return
+        try:
+            with session_scope() as db:
+                extend_coverage(db, case_ids, self.camera_id, datetime.now(timezone.utc))
+        except Exception:
+            log.exception("감시 시간대를 기록하지 못했어요(카메라 %s)", self.camera_id)
 
     def source(self) -> str:
         return self.url[len("file://"):] if self.url.startswith("file://") else self.url

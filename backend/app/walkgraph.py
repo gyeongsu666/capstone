@@ -208,8 +208,10 @@ def _spur(g: Graph, nid: int, road_node: int) -> None:
     g.add_edge(e)
 
 
-def dijkstra(g: Graph, source: int, *, extra: dict[int, float] | None = None) -> tuple[dict[int, float], dict[int, int | None]]:
-    """source에서 각 노드까지 유효 거리(m)와 직전 노드. extra는 노드에 들어갈 때 더할 벌점(m)."""
+def dijkstra(g: Graph, source: int, *, extra: dict[int, float] | None = None,
+             blocked: set[int] | frozenset = frozenset()) -> tuple[dict[int, float], dict[int, int | None]]:
+    """source에서 각 노드까지 유효 거리(m)와 직전 노드. extra는 노드에 들어갈 때 더할 벌점(m).
+    blocked 노드에는 들어가지 않는다(안 찍힌 카메라 지점 등)."""
     dist: dict[int, float] = {source: 0.0}
     prev: dict[int, int | None] = {source: None}
     heap = [(0.0, source)]
@@ -218,11 +220,24 @@ def dijkstra(g: Graph, source: int, *, extra: dict[int, float] | None = None) ->
         if d > dist.get(u, INF):
             continue
         for v, e in g.adj.get(u, []):
+            if v in blocked:
+                continue
             nd = d + e.effective_m + (extra or {}).get(v, 0.0)
             if nd < dist.get(v, INF):
                 dist[v], prev[v] = nd, u
                 heapq.heappush(heap, (nd, v))
     return dist, prev
+
+
+def camera_block_nodes(g: Graph, cameras: set[int]) -> set[int]:
+    """카메라를 '지나가면 찍히는' 지점들. 길 위에 놓인 카메라는 그 노드, 짧은 연결선으로 붙은 카메라는
+    연결선이 닿는 길 위 점도 막는다(길은 그 점을 지나가므로)."""
+    out = set(cameras)
+    for c in cameras:
+        for v, e in g.adj.get(c, []):
+            if e.edge_id in g.spurs:
+                out.add(v)
+    return out
 
 
 def path_nodes(prev: dict[int, int | None], target: int) -> list[int] | None:

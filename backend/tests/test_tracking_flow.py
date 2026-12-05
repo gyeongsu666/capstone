@@ -280,3 +280,51 @@ def test_all_search_rejects_anchor_decision(world):
     body = {"direction": "all", "anchor_decision_id": "1", "expected_query_version": c["query"]["query_version"],
             "expected_conditions_version": c["search_conditions"]["version"]}
     assert user.post(f"/api/cases/{cid}/searches", body).status_code == 422
+
+
+def test_watch_coverage_counts_as_absence_unless_alerted(world):
+    from sqlalchemy import update
+
+    from app.db import session_scope
+    from app.models import Case, Video, WatchAlert, WatchCoverage
+    from app.routers.area import silent_cameras
+    from app.walkgraph import dijkstra, load_graph
+    from app.watch_worker import extend_coverage
+
+    admin, user, cid, ids, (c1, wp, c2) = world
+    as_of = T0 + timedelta(seconds=200)  # C1(최초 목격)→C2 200m, 최대 1.8m/s → 111초 뒤부터 C2에 나타날 수 있음
+
+    def silent(db):
+        case = db.get(Case, cid)
+        g = load_graph(db, cid)
+        dist, _ = dijkstra(g, c1)
+        return silent_cameras(db, case, g, dist, T0, as_of, 1.8, c1)
+
+    with session_scope() as db:
+        assert silent(db) == {c2}  # 녹화 영상이 덮고 있고 111~200초에 비슷한 장면 없음
+        db.execute(update(Video).where(Video.camera_id == c2).values(status="failed"))
+        assert silent(db) == set()  # 근거(영상) 없음
+        # 감시 기록: 20초 안에 이어지면 한 구간으로 늘고, 끊기면 새 구간
+        extend_coverage(db, [cid], c2, T0 + timedelta(seconds=150))
+        db.flush()
+        extend_coverage(db, [cid], c2, T0 + timedelta(seconds=160))
+        db.flush()
+        extend_coverage(db, [cid], c2, T0 + timedelta(seconds=190))
+        db.flush()
+        rows = db.query(WatchCoverage).order_by(WatchCoverage.started_at).all()
+        assert [(r.started_at - T0).total_seconds() for r in rows] == [150.0, 190.0]
+        assert (rows[0].ended_at - T0).total_seconds() == 160.0
+        assert silent(db) == {c2}  # 감시가 봤는데 안 나타남
+        db.add(WatchAlert(case_id=cid, camera_id=c2, detected_at=T0 + timedelta(seconds=180), score=0.8, level="mid",
+                          snapshot_path="watch/x.jpg"))
+        db.flush()
+        assert silent(db) == set()  # 감시 알림이 있으면 안 찍힌 게 아니다
+
+
+def test_search_area_reports_absent_cameras(world):
+    admin, user, cid, ids, (c1, wp, c2) = world
+    area = user.get(f"/api/cases/{cid}/search-area", params={"as_of": (T0 + timedelta(seconds=200)).isoformat()})
+    assert area.status_code == 200, area.text
+    body = area.json()
+    assert body["absent_cameras"] == [{"camera_id": c2, "name": "C2 후문"}]
+    assert any(w["code"] == "ABSENCE_APPLIED" for w in body["warnings"])

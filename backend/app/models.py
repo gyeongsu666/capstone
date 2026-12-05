@@ -484,6 +484,22 @@ class WatchAlert(Base):
     )
 
 
+class WatchCoverage(Base):
+    """실시간 감시가 사건별로 카메라를 실제로 본 시간대(마이그레이션 0006). 심박이 COVERAGE_GAP_S 넘게 끊기면 새 구간.
+    현재 위치 범위에서 '그 시간대에 봤는데 안 나타난 카메라'를 찾는 근거로 쓴다."""
+
+    __tablename__ = "watch_coverage"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), nullable=False)
+    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.node_id", ondelete="CASCADE"), nullable=False)
+    started_at: Mapped[datetime] = ts()
+    ended_at: Mapped[datetime] = ts()
+    __table_args__ = (
+        CheckConstraint("ended_at >= started_at", name="watch_coverage_time_check"),
+        Index("watch_coverage_case_camera_idx", "case_id", "camera_id", "ended_at"),
+    )
+
+
 class Decision(Base):
     """판단 기록(예/아니오/보류). 지우지 않고, 번복은 status=reversed로 남긴다."""
 
