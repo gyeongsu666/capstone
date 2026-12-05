@@ -43,6 +43,19 @@ def _progress(task_id: UUID, done: int, total: int, **extra) -> None:
 
 def run_walk_recalculation(task_id: str, node_ids: list[int] | None = None, edge_ids: list[int] | None = None,
                            include_manual: bool = False) -> dict:
+    """예상 못 한 오류로 멈추면 작업을 failed로 남긴다(running으로 두면 화면이 끝없이 기다린다)."""
+    try:
+        return _recalculate(task_id, node_ids, edge_ids, include_manual)
+    except Exception:
+        with session_scope() as db:
+            db.execute(update(Task).where(Task.id == UUID(task_id), Task.status == "running").values(
+                status="failed", stage="failed", updated_at=utcnow(),
+                error={"code": "WALK_RECALC_FAILED", "message": "도보 경로 계산 중 오류가 났어요. 다시 시도해 주세요.",
+                       "retryable": True}))
+        raise
+
+
+def _recalculate(task_id: str, node_ids: list[int] | None, edge_ids: list[int] | None, include_manual: bool) -> dict:
     tid = UUID(task_id)
     s = get_settings()
     with session_scope() as db:

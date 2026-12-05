@@ -71,6 +71,9 @@ def find_route(a: tuple[float, float], b: tuple[float, float], client: httpx.Cli
     if provider == "straight":
         return straight_route(a, b)
     if provider == "tmap":
-        with (client or httpx.Client()) as c:
+        # 넘겨받은 client는 부른 쪽이 열고 닫는다(여기서 with로 다시 열면 두 번째 쌍부터 RuntimeError)
+        if client is not None:
+            return tmap_route(a, b, client)
+        with httpx.Client() as c:
             return tmap_route(a, b, c)
     return RouteResult(ok=False, error_code="ROUTE_PROVIDER_UNKNOWN")

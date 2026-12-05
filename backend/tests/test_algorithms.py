@@ -176,3 +176,32 @@ def test_pairs_skip_case_to_case_links():
     assert pairs_to_compute(nodes, node_ids=None, edge_pairs=None) == [(1, 2), (1, 5), (1, 6), (2, 5), (2, 6)]
     assert pairs_to_compute(nodes, node_ids=[5], edge_pairs=None) == [(1, 5), (2, 5)]
     assert pairs_to_compute(nodes, node_ids=None, edge_pairs=[(2, 1)]) == [(1, 2)]
+
+
+def test_find_route_reuses_open_tmap_client(monkeypatch):
+    """walk_worker는 client 하나를 열어 모든 쌍에 쓴다. 두 번째 쌍에서 RuntimeError가 나면 안 된다(2026-12-05 서버 오류)."""
+    import httpx
+
+    from app import walk_route
+
+    class FakeSettings:
+        walk_route_provider = "tmap"
+        tmap_app_key = "test-key"
+
+    monkeypatch.setattr(walk_route, "get_settings", lambda: FakeSettings())
+    body = {"features": [
+        {"geometry": {"type": "Point", "coordinates": [126.0, 34.0]}, "properties": {"totalDistance": 150, "totalTime": 120}},
+        {"geometry": {"type": "LineString", "coordinates": [[126.0, 34.0], [126.0005, 34.0005], [126.001, 34.0]]}, "properties": {}},
+    ]}
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.headers["appKey"])
+        return httpx.Response(200, json=body)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        first = walk_route.find_route((126.0, 34.0), (126.001, 34.0), client)
+        second = walk_route.find_route((126.0, 34.0), (126.002, 34.0), client)
+        assert not client.is_closed  # 부른 쪽 client를 닫지 않는다
+    assert first.ok and second.ok and len(calls) == 2
+    assert first.distance_m == 150 and len(first.coords) == 3
