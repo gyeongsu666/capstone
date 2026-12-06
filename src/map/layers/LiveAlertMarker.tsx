@@ -1,4 +1,4 @@
-import { CustomOverlayMap } from 'react-kakao-maps-sdk';
+import { MapOverlay as CustomOverlayMap } from '@/map/primitives';
 import type { LatLngView } from '@/api/view';
 import { mapColor } from '@/theme';
 

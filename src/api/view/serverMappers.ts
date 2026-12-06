@@ -206,6 +206,7 @@ export const fromServerWalkEdge = (
     detourRatio: e.detour_ratio,
     distanceM: Math.round(e.distance_m),
     minutes: secondsToMinutes(e.duration_s) ?? 0,
+    durationSec: Math.round(e.duration_s),
     source: e.source,
     needsManual: e.status === 'needs_manual',
     correctionFactor: e.correction_factor,

@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { isApiError, request } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import { fetchAll, idServer, pointServer, polygonServer } from '@/api/convert';
+import { fetchAll, idServer, lineServer, pointServer, polygonServer } from '@/api/convert';
 import type {
   S,
   ServerSystemSettings,
@@ -158,15 +158,23 @@ export function useRecalculateWalkEdges() {
   });
 }
 
-/** 구간 거리·시간 직접 수정(source=manual로 저장) */
+/** 구간 거리·시간·경로선 직접 수정(source=manual로 저장) */
 export function useCorrectWalkEdge() {
   const invalidate = useInvalidateMap();
   return useMutation({
-    mutationFn: (v: { id: string; version: number; distanceM: number; minutes: number }) =>
+    mutationFn: (v: {
+      id: string;
+      version: number;
+      distanceM: number;
+      durationSec?: number;
+      minutes?: number;
+      path?: LatLngView[];
+    }) =>
       request<S['WalkEdge']>('PATCH', `/walk-graph/${idServer(v.id)}`, {
         body: {
           distance_m: v.distanceM,
-          duration_s: v.minutes * 60,
+          duration_s: v.durationSec ?? (v.minutes ?? 0) * 60,
+          geometry: v.path && v.path.length >= 2 ? lineServer(v.path) : undefined,
           expected_version: v.version,
         } satisfies S['WalkEdgePatch'],
       }),

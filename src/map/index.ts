@@ -1,4 +1,5 @@
 export { KakaoMap } from '@/map/KakaoMap';
+export { MapOverlay, MapPolygon, MapPolyline } from '@/map/primitives';
 export { MapLegend, type LegendKey } from '@/map/MapLegend';
 export { LayerToggle, type LayerOption } from '@/map/LayerToggle';
 export { useLayerToggle } from '@/map/useLayerToggle';

@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { CustomOverlayMap, Polyline } from 'react-kakao-maps-sdk';
+import { MapOverlay as CustomOverlayMap, MapPolyline as Polyline } from '@/map/primitives';
 import type { WalkEdgeView } from '@/api/view';
 import { midpoint } from '@/map/geo';
 import { mapColor, statusColor } from '@/theme';
@@ -23,18 +23,20 @@ export function WalkEdgeLayer({
     <>
       {edges.map((e) => {
         const selected = e.id === selectedEdgeId;
+        const dimmed = Boolean(selectedEdgeId) && !selected;
         const label = `${cameraCodeById[e.fromCameraId] ?? '?'}→${cameraCodeById[e.toCameraId] ?? '?'}`;
         return (
           <Fragment key={e.id}>
             <Polyline
               path={e.path}
-              strokeWeight={e.detourSuspected ? 3 : selected ? 4 : 2}
+              strokeWeight={selected ? 5 : e.detourSuspected ? 3 : 2}
               strokeColor={
-                e.detourSuspected ? mapColor.detour : selected ? '#1677ff' : mapColor.walkEdge
+                selected ? '#1677ff' : e.detourSuspected ? mapColor.detour : mapColor.walkEdge
               }
-              strokeOpacity={0.9}
-              strokeStyle={e.detourSuspected ? 'dash' : 'shortdash'}
-              zIndex={4}
+              strokeOpacity={selected ? 0.98 : dimmed ? 0.25 : e.detourSuspected ? 0.92 : 0.72}
+              strokeStyle={selected ? 'solid' : e.detourSuspected ? 'dash' : 'shortdash'}
+              variant={selected ? 'selected' : e.detourSuspected ? 'detour' : 'edge'}
+              zIndex={selected ? 8 : e.detourSuspected ? 5 : 4}
               onClick={() => onSelect?.(e)}
             />
             {e.detourSuspected && (

@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { DisconnectOutlined } from '@ant-design/icons';
-import { CustomOverlayMap, Polygon } from 'react-kakao-maps-sdk';
+import { MapOverlay as CustomOverlayMap, MapPolygon as Polygon } from '@/map/primitives';
 import type {
   AreaDataEdgeView,
   AreaLevelPolygons,

@@ -1,6 +1,7 @@
-import { CustomOverlayMap, Polygon } from 'react-kakao-maps-sdk';
+import { useMemo } from 'react';
+import { MapOverlay as CustomOverlayMap, MapPolygon as Polygon } from '@/map/primitives';
 import { cameraLabel, type CameraView } from '@/api/view';
-import { sector } from '@/map/geo';
+import { buildClippedSectorLatLng } from '@/map/campus3d/cameraVisibility';
 import { mapColor } from '@/theme';
 
 const tagStyle = {
@@ -42,25 +43,35 @@ export function CameraLayer({
   showSectors = true,
   absentCameraIds,
 }: CameraLayerProps) {
+  const sectors = useMemo(
+    () =>
+      showSectors
+        ? cameras
+            .filter((c) => c.directionDeg !== null && c.fovDeg !== null)
+            .map((c) => ({
+              id: c.id,
+              color: c.analyzed ? mapColor.camera : mapColor.cameraNotAnalyzed,
+              path: buildClippedSectorLatLng(c.location, c.directionDeg!, c.fovDeg!),
+            }))
+        : [],
+    [cameras, showSectors],
+  );
+
   return (
     <>
-      {showSectors &&
-        cameras
-          .filter((c) => c.directionDeg !== null && c.fovDeg !== null)
-          .map((c) => {
-            const color = c.analyzed ? mapColor.camera : mapColor.cameraNotAnalyzed;
-            return (
-              <Polygon
-                key={`sector-${c.id}`}
-                path={sector(c.location, c.directionDeg!, c.fovDeg!)}
-                strokeWeight={0}
-                strokeOpacity={0}
-                fillColor={color}
-                fillOpacity={0.25}
-                zIndex={2}
-              />
-            );
-          })}
+      {sectors.map((s) => (
+        <Polygon
+          key={`sector-${s.id}`}
+          path={s.path}
+          strokeWeight={1.5}
+          strokeColor={s.color}
+          strokeOpacity={0.75}
+          fillColor={s.color}
+          fillOpacity={0.32}
+          zIndex={2}
+          alwaysOnTop
+        />
+      ))}
       {cameras.map((c) => {
         const color = c.analyzed ? mapColor.camera : mapColor.cameraNotAnalyzed;
         const active = c.id === activeCameraId;
@@ -73,7 +84,14 @@ export function CameraLayer({
           absent ? '마지막 확정 이후 나타나지 않음' : '',
         ].filter(Boolean);
         return (
-          <CustomOverlayMap key={c.id} position={c.location} zIndex={active ? 30 : 20} clickable>
+          <CustomOverlayMap
+            key={c.id}
+            position={c.location}
+            zIndex={active ? 30 : 20}
+            clickable
+            occludeByBuildings
+            elevation={7.5}
+          >
             <span style={{ position: 'relative', display: 'inline-block' }}>
               {c.hasStream && (
                 <span
