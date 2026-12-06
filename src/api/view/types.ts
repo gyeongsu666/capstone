@@ -206,6 +206,8 @@ export interface WalkEdgeView {
   detourRatio: number | null;
   distanceM: number;
   minutes: number;
+  /** 실제 이동 시간(초) */
+  durationSec?: number;
   /** manual = 관리자가 직접 고친 값, api = 도보 경로 API 값 */
   source: 'api' | 'manual';
   /** 경로를 못 구해 직접 입력이 필요한 구간 */

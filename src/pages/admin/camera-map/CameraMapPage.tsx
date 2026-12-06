@@ -1,7 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
 import { App, Button } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
-import { CustomOverlayMap, Polygon, Polyline } from 'react-kakao-maps-sdk';
+import {
+  MapOverlay as CustomOverlayMap,
+  MapPolygon as Polygon,
+  MapPolyline as Polyline,
+} from '@/map/primitives';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecalculateWalkEdges, useVideoStats } from '@/api/admin';
 import { isApiError } from '@/api/client';
@@ -20,10 +24,14 @@ import {
   WalkEdgeLayer,
   type LayerOption,
 } from '@/map';
-import { sector } from '@/map/geo';
+import { buildClippedSectorLatLng } from '@/map/campus3d/cameraVisibility';
 import { CameraPanel } from '@/pages/admin/camera-map/CameraPanel';
 import { DangerZonePanel } from '@/pages/admin/camera-map/DangerZonePanel';
 import { VideoStatusPanel } from '@/pages/admin/camera-map/VideoStatusPanel';
+import {
+  edgeDraftFullPath,
+  type EdgePathDraft,
+} from '@/pages/admin/camera-map/edgeDraft';
 import { WalkEdgePanel } from '@/pages/admin/camera-map/WalkEdgePanel';
 import { draftToPolygon, type ZoneDraft } from '@/pages/admin/camera-map/zoneDraft';
 import { PRIMARY, statusColor } from '@/theme';
@@ -62,6 +70,7 @@ export function CameraMapPage() {
   const [draftLocation, setDraftLocation] = useState<LatLngView | null>(null);
   const [preview, setPreview] = useState<{ directionDeg: number; fovDeg: number } | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
+  const [edgeDraft, setEdgeDraft] = useState<EdgePathDraft | null>(null);
   const [zoneDraft, setZoneDraft] = useState<ZoneDraft | null>(null);
   const [recalcTask, setRecalcTask] = useState<string | null>(null);
 
@@ -74,6 +83,11 @@ export function CameraMapPage() {
   });
 
   const codeById = useMemo(() => Object.fromEntries(cameras.map((c) => [c.id, c.code])), [cameras]);
+  const locationById = useMemo(
+    () => Object.fromEntries(cameras.map((c) => [c.id, c.location])),
+    [cameras],
+  );
+  const draftEdgePath = useMemo(() => edgeDraftFullPath(edgeDraft), [edgeDraft]);
   const fitTo = useMemo(
     () => [...cameras.map((c) => c.location), ...edges.flatMap((e) => e.path)],
     [cameras, edges],
@@ -94,6 +108,10 @@ export function CameraMapPage() {
   };
 
   const onMapClick = (pos: LatLngView) => {
+    if (edgeDraft) {
+      setEdgeDraft({ ...edgeDraft, waypoints: [...edgeDraft.waypoints, pos] });
+      return;
+    }
     if (zoneDraft) {
       setZoneDraft(
         zoneDraft.shape === 'polygon'
@@ -157,7 +175,7 @@ export function CameraMapPage() {
             onClick={onMapClick}
             topLeft={<LayerToggle options={LAYER_OPTIONS} value={layers} onToggle={toggle} />}
             bottomLeft={
-              picking || zoneDraft ? (
+              picking || zoneDraft || edgeDraft ? (
                 <span
                   style={{
                     padding: '4px 10px',
@@ -167,9 +185,11 @@ export function CameraMapPage() {
                     fontSize: 13,
                   }}
                 >
-                  {zoneDraft
-                    ? '지도를 눌러 위험 지역을 그리세요'
-                    : '지도를 눌러 카메라 위치를 찍으세요'}
+                  {edgeDraft
+                    ? '지도를 눌러 도보 경로 경유점을 찍으세요'
+                    : zoneDraft
+                      ? '지도를 눌러 위험 지역을 그리세요'
+                      : '지도를 눌러 카메라 위치를 찍으세요'}
                 </span>
               ) : (
                 <MapLegend
@@ -188,7 +208,10 @@ export function CameraMapPage() {
                 edges={edges}
                 cameraCodeById={codeById}
                 selectedEdgeId={selectedEdge}
-                onSelect={(e: WalkEdgeView) => setSelectedEdge(e.id)}
+                onSelect={(e: WalkEdgeView) => {
+                  if (picking || zoneDraft || edgeDraft) return;
+                  setSelectedEdge(e.id);
+                }}
               />
             )}
             {layers.camera && (
@@ -196,7 +219,7 @@ export function CameraMapPage() {
                 cameras={cameras}
                 selectedCameraId={editingCamera?.id}
                 onSelect={(c) => {
-                  if (picking || zoneDraft) return;
+                  if (picking || zoneDraft || edgeDraft) return;
                   setCameraEdit({ mode: 'edit', camera: c });
                   setDraftLocation(null);
                 }}
@@ -204,12 +227,14 @@ export function CameraMapPage() {
             )}
             {cameraEdit.mode !== 'none' && previewLocation && preview && (
               <Polygon
-                path={sector(previewLocation, preview.directionDeg, preview.fovDeg, 60)}
-                strokeWeight={1}
+                path={buildClippedSectorLatLng(previewLocation, preview.directionDeg, preview.fovDeg)}
+                strokeWeight={1.5}
                 strokeColor={PRIMARY}
+                strokeOpacity={0.85}
                 fillColor={PRIMARY}
-                fillOpacity={0.35}
+                fillOpacity={0.36}
                 zIndex={8}
+                alwaysOnTop
               />
             )}
             {cameraEdit.mode !== 'none' && draftLocation && (
@@ -256,6 +281,38 @@ export function CameraMapPage() {
                   />
                 </CustomOverlayMap>
               ))}
+            {draftEdgePath.length >= 2 && (
+              <Polyline
+                path={draftEdgePath}
+                strokeColor="#1677ff"
+                strokeWeight={5}
+                strokeStyle="dash"
+                strokeOpacity={0.98}
+                variant="draft"
+                zIndex={10}
+              />
+            )}
+            {edgeDraft?.waypoints.map((p, i) => (
+              <CustomOverlayMap key={`wp-${i}`} position={p} zIndex={62}>
+                <span
+                  style={{
+                    display: 'grid',
+                    placeItems: 'center',
+                    width: 18,
+                    height: 18,
+                    borderRadius: '50%',
+                    background: '#1677ff',
+                    color: '#fff',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    border: '2px solid #fff',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.35)',
+                  }}
+                >
+                  {i + 1}
+                </span>
+              </CustomOverlayMap>
+            ))}
           </KakaoMap>
         }
         panel={
@@ -274,14 +331,26 @@ export function CameraMapPage() {
             <WalkEdgePanel
               edges={edges}
               codeById={codeById}
+              locationById={locationById}
               selectedId={selectedEdge}
               onSelect={(e) => setSelectedEdge(e.id)}
+              edgeDraft={edgeDraft}
+              onEdgeDraftChange={(d) => {
+                if (d) {
+                  closeCameraPanel();
+                  setZoneDraft(null);
+                }
+                setEdgeDraft(d);
+              }}
             />
             <DangerZonePanel
               zones={zones}
               draft={zoneDraft}
               onDraftChange={(d) => {
-                if (d) closeCameraPanel();
+                if (d) {
+                  closeCameraPanel();
+                  setEdgeDraft(null);
+                }
                 setZoneDraft(d);
               }}
               draftPolygon={draftPolygon}

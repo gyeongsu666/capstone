@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { CustomOverlayMap, Polygon } from 'react-kakao-maps-sdk';
+import { MapOverlay as CustomOverlayMap, MapPolygon as Polygon } from '@/map/primitives';
 import { polygonsCenter, type DangerZoneView } from '@/api/view';
 import { mapColor } from '@/theme';
 

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Map, useKakaoLoader, ZoomControl } from 'react-kakao-maps-sdk';
-import { Segmented, Spin } from 'antd';
-import { EnvironmentOutlined } from '@ant-design/icons';
+import { Button, Segmented, Spin } from 'antd';
+import { EnvironmentOutlined, WarningOutlined } from '@ant-design/icons';
 import type { LatLngView } from '@/api/view';
+import { Campus3DMap } from '@/map/campus3d/Campus3DMap';
+import { getWebGLSupport, isForce3D, setForce3D } from '@/map/campus3d/webglSupport';
 
 const KAKAO_KEY = import.meta.env.VITE_KAKAO_MAP_KEY;
 
@@ -10,9 +12,24 @@ const KAKAO_KEY = import.meta.env.VITE_KAKAO_MAP_KEY;
 const DEFAULT_CENTER: LatLngView = { lat: 34.9103, lng: 126.4378 };
 
 export type BaseMapType = 'ROADMAP' | 'HYBRID';
+export type MapMode = 'campus3d' | 'campus2d' | 'kakao-road' | 'kakao-hybrid';
+
+const MAP_MODE_STORAGE_KEY = 'left_map_mode';
+
+function loadSavedMode(): MapMode {
+  try {
+    const v = localStorage.getItem(MAP_MODE_STORAGE_KEY);
+    if (v === 'campus3d' || v === 'campus2d' || v === 'kakao-road' || v === 'kakao-hybrid') {
+      return v;
+    }
+  } catch {
+    // ignore
+  }
+  return 'campus3d';
+}
 
 interface KakaoMapProps {
-  /** 지도 위에 그리는 레이어(react-kakao-maps-sdk 요소) */
+  /** 지도 위에 그리는 레이어(MapPolygon · MapPolyline · MapOverlay) */
   children?: ReactNode;
   center?: LatLngView;
   level?: number;
@@ -52,32 +69,86 @@ function Notice({ title, detail }: { title: string; detail?: ReactNode }) {
   );
 }
 
-/** 카카오맵 래퍼: 로딩·키 없음·실패 처리, 일반/위성 전환, 지도 위 배치 칸 */
+/**
+ * 공용 지도 래퍼: 기본은 목포대 3D 캠퍼스 지도(3D / 평면),
+ * 오른쪽 위 버튼으로 기존 카카오 지도(일반 / 위성)와 즉시 전환할 수 있다.
+ */
 export function KakaoMap(props: KakaoMapProps) {
   const { topLeft, bottomLeft, belowTopLeft, style } = props;
+  const [mode, setMode] = useState<MapMode>(loadSavedMode);
+  // 그래픽 가속 없이(CPU로) WebGL을 그리면 3D 지도가 수십 초씩 멈추므로 카카오 지도로 바꿔 보여 준다
+  const [gpuSlow] = useState(() => getWebGLSupport() === 'software');
+  const [forced3D, setForced3D] = useState(isForce3D);
+
+  const force3D = () => {
+    setForce3D();
+    setForced3D(true);
+  };
+
+  const changeMode = (next: MapMode) => {
+    // 느린 환경에서 사용자가 직접 3D·평면을 고르면 그 선택을 따른다
+    if (gpuSlow && (next === 'campus3d' || next === 'campus2d')) force3D();
+    setMode(next);
+    try {
+      localStorage.setItem(MAP_MODE_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const wantsCampus = mode === 'campus3d' || mode === 'campus2d';
+  const autoSwitched = wantsCampus && gpuSlow && !forced3D;
+  const shownMode: MapMode = autoSwitched && KAKAO_KEY ? 'kakao-road' : mode;
+  const isCampus = !autoSwitched && wantsCampus;
+  const kakaoType: BaseMapType = shownMode === 'kakao-hybrid' ? 'HYBRID' : 'ROADMAP';
+
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', ...style }}>
-      {KAKAO_KEY ? (
-        <LoadedMap {...props} />
-      ) : (
+      {autoSwitched && !KAKAO_KEY ? (
         <Notice
-          title="카카오 지도 키가 없어 지도를 표시할 수 없어요"
+          title="그래픽 가속이 꺼져 있어 3D 캠퍼스 지도를 열지 않았어요"
           detail={
             <>
-              .env.local에 VITE_KAKAO_MAP_KEY를 넣고 개발 서버를 다시 시작하세요.
-              <br />
-              카카오 개발자 사이트에 http://localhost:5173 도메인이 등록돼 있어야 해요.
+              이 환경에서는 3D 지도가 매우 느리게 움직여요. 브라우저 설정에서 ‘가능한 경우 그래픽
+              가속 사용’을 켜고 다시 열어 주세요.
+              <div style={{ marginTop: 8 }}>
+                <Button size="small" onClick={force3D}>
+                  그래도 3D로 보기
+                </Button>
+              </div>
+            </>
+          }
+        />
+      ) : isCampus ? (
+        <Campus3DMap
+          center={props.center}
+          fitTo={props.fitTo}
+          topView={mode === 'campus2d'}
+          onClick={props.onClick}
+        >
+          {props.children}
+        </Campus3DMap>
+      ) : KAKAO_KEY ? (
+        <LoadedKakaoMap {...props} mapType={kakaoType} />
+      ) : (
+        <Notice
+          title="카카오 지도 키가 없어 카카오 지도를 표시할 수 없어요"
+          detail={
+            <>
+              오른쪽 위에서 <strong>3D 캠퍼스</strong> 또는 <strong>평면</strong> 지도로 전환해
+              사용할 수 있어요.
             </>
           }
         />
       )}
+
       {(topLeft || belowTopLeft) && (
         <div
           style={{
             position: 'absolute',
             top: 12,
             left: 12,
-            zIndex: 10,
+            zIndex: 12,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'flex-start',
@@ -88,23 +159,69 @@ export function KakaoMap(props: KakaoMapProps) {
           {belowTopLeft}
         </div>
       )}
+
+      {autoSwitched && KAKAO_KEY && (
+        <div
+          role="status"
+          style={{
+            position: 'absolute',
+            bottom: 12,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '6px 10px',
+            fontSize: 12,
+            color: '#92400e',
+            background: '#fff7e6',
+            border: '1px solid #ffd591',
+            borderRadius: 6,
+            boxShadow: '0 1px 4px rgba(0,0,0,0.12)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <WarningOutlined />
+          그래픽 가속이 꺼져 있어 3D 캠퍼스 대신 카카오 지도로 보여 드려요
+          <Button size="small" onClick={force3D}>
+            그래도 3D로 보기
+          </Button>
+        </div>
+      )}
+
+      <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 12 }}>
+        <Segmented<MapMode>
+          size="small"
+          value={shownMode}
+          onChange={changeMode}
+          options={[
+            { label: '3D 캠퍼스', value: 'campus3d' },
+            { label: '평면', value: 'campus2d' },
+            { label: '카카오 일반', value: 'kakao-road' },
+            { label: '카카오 위성', value: 'kakao-hybrid' },
+          ]}
+          style={{ boxShadow: '0 1px 4px rgba(0,0,0,0.18)', background: 'rgba(255,255,255,0.92)' }}
+        />
+      </div>
+
       {bottomLeft && (
-        <div style={{ position: 'absolute', bottom: 12, left: 12, zIndex: 10 }}>{bottomLeft}</div>
+        <div style={{ position: 'absolute', bottom: 12, left: 12, zIndex: 12 }}>{bottomLeft}</div>
       )}
     </div>
   );
 }
 
-function LoadedMap({
+function LoadedKakaoMap({
   children,
   center = DEFAULT_CENTER,
   level = 4,
   fitTo,
   onClick,
-}: KakaoMapProps) {
+  mapType,
+}: KakaoMapProps & { mapType: BaseMapType }) {
   const [loading, error] = useKakaoLoader({ appkey: KAKAO_KEY });
   const [map, setMap] = useState<kakao.maps.Map | null>(null);
-  const [mapType, setMapType] = useState<BaseMapType>('ROADMAP');
   const fitKey = fitTo?.map((p) => `${p.lat},${p.lng}`).join('|') ?? '';
   const fittedKey = useRef<string | null>(null);
 
@@ -121,7 +238,7 @@ function LoadedMap({
     return (
       <Notice
         title="카카오 지도를 불러오지 못했어요"
-        detail="키가 맞는지, 카카오 개발자 사이트에 http://localhost:5173 도메인이 등록돼 있는지 확인하세요."
+        detail="키·도메인 설정을 확인하거나 오른쪽 위에서 3D 캠퍼스 지도로 전환해 주세요."
       />
     );
   }
@@ -134,30 +251,16 @@ function LoadedMap({
   }
 
   return (
-    <>
-      <Map
-        center={center}
-        level={level}
-        mapTypeId={mapType}
-        onCreate={setMap}
-        onClick={(_, e) => onClick?.({ lat: e.latLng.getLat(), lng: e.latLng.getLng() })}
-        style={{ position: 'absolute', inset: 0 }}
-      >
-        <ZoomControl position="RIGHT" />
-        {children}
-      </Map>
-      <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 10 }}>
-        <Segmented<BaseMapType>
-          size="small"
-          value={mapType}
-          onChange={setMapType}
-          options={[
-            { label: '일반', value: 'ROADMAP' },
-            { label: '위성', value: 'HYBRID' },
-          ]}
-          style={{ boxShadow: '0 1px 4px rgba(0,0,0,0.15)' }}
-        />
-      </div>
-    </>
+    <Map
+      center={center}
+      level={level}
+      mapTypeId={mapType}
+      onCreate={setMap}
+      onClick={(_, e) => onClick?.({ lat: e.latLng.getLat(), lng: e.latLng.getLng() })}
+      style={{ position: 'absolute', inset: 0 }}
+    >
+      <ZoomControl position="RIGHT" />
+      {children}
+    </Map>
   );
 }

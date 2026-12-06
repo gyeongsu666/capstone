@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
-import { CustomOverlayMap, Polygon } from 'react-kakao-maps-sdk';
+import { MapOverlay as CustomOverlayMap, MapPolygon as Polygon } from '@/map/primitives';
 import { EnvironmentFilled } from '@ant-design/icons';
 import type { CameraView, LatLngView } from '@/api/view';
-import { sector } from '@/map/geo';
+import { buildClippedSectorLatLng } from '@/map/campus3d/cameraVisibility';
 import { KakaoMap } from '@/map/KakaoMap';
 import { CameraLayer } from '@/map/layers/CameraLayer';
 import { PRIMARY, statusColor } from '@/theme';
@@ -57,12 +57,14 @@ export function LocationPicker({
         <CameraLayer cameras={cameras} showSectors={false} />
         {value && directionDeg !== null && directionDeg !== undefined && (
           <Polygon
-            path={sector(value, directionDeg, fovDeg ?? 90, 60)}
-            strokeWeight={1}
+            path={buildClippedSectorLatLng(value, directionDeg, fovDeg ?? 90)}
+            strokeWeight={1.5}
             strokeColor={PRIMARY}
+            strokeOpacity={0.8}
             fillColor={PRIMARY}
-            fillOpacity={0.3}
+            fillOpacity={0.34}
             zIndex={5}
+            alwaysOnTop
           />
         )}
         {value && (

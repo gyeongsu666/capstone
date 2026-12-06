@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { CustomOverlayMap } from 'react-kakao-maps-sdk';
+import { MapOverlay as CustomOverlayMap } from '@/map/primitives';
 import { cameraLabel, type CameraVideoStats, type CameraView } from '@/api/view';
 import { KakaoMap } from '@/map';
 import { PRIMARY, statusColor } from '@/theme';
@@ -84,6 +84,8 @@ export function VideoCameraMap({
             position={c.location}
             zIndex={lit ? 40 : selected ? 30 : 20}
             clickable
+            occludeByBuildings
+            elevation={7.5}
           >
             <button
               type="button"

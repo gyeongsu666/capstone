@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { CustomOverlayMap, Polyline } from 'react-kakao-maps-sdk';
+import { MapOverlay as CustomOverlayMap, MapPolyline as Polyline } from '@/map/primitives';
 import type { RouteMapView } from '@/api/view';
 import { mapColor } from '@/theme';
 
@@ -26,8 +26,9 @@ export function RouteLayer({ route }: { route: RouteMapView }) {
           path={route.path}
           strokeWeight={6}
           strokeColor={mapColor.route}
-          strokeOpacity={0.95}
+          strokeOpacity={0.96}
           strokeStyle="solid"
+          variant="route"
           zIndex={6}
         />
       )}
@@ -37,9 +38,10 @@ export function RouteLayer({ route }: { route: RouteMapView }) {
             path={route.pending.path}
             strokeWeight={5}
             strokeColor={mapColor.routePending}
-            strokeOpacity={0.95}
+            strokeOpacity={0.96}
             strokeStyle="dash"
-            zIndex={6}
+            variant="pending"
+            zIndex={7}
           />
           <CustomOverlayMap position={route.pending.location} zIndex={41} yAnchor={1.4}>
             <span style={circle(mapColor.routePending, '#fff')} title="확인 대기">

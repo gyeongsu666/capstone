@@ -12,7 +12,7 @@ export function offset(p: LatLngView, bearingDeg: number, meters: number): LatLn
 }
 
 /** 촬영 방향 부채꼴 */
-export function sector(p: LatLngView, directionDeg: number, fovDeg: number, radiusM = 55) {
+export function sector(p: LatLngView, directionDeg: number, fovDeg: number, radiusM = 45) {
   const steps = 12;
   const start = directionDeg - fovDeg / 2;
   const pts: LatLngView[] = [p];
@@ -28,4 +28,23 @@ export function midpoint(path: LatLngView[]): LatLngView {
   const a = path[path.length / 2 - 1];
   const b = path[path.length / 2];
   return { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
+}
+
+/** 두 위경도 사이 거리(m, Haversine) */
+export function haversineM(a: LatLngView, b: LatLngView): number {
+  const R = 6_371_008.8;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** 폴리라인 총 길이(m) */
+export function pathLengthM(path: LatLngView[]): number {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) total += haversineM(path[i - 1], path[i]);
+  return Math.round(total * 10) / 10;
 }
