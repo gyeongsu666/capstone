@@ -21,7 +21,6 @@ import {
   candidates,
   caseCard,
   decisions,
-  QUERY_IMAGE,
   scene,
 } from '@/pages/dev/sampleData';
 
@@ -96,7 +95,6 @@ export function ComponentsPage() {
               >
                 <ConfirmArea
                   candidate={active}
-                  queryImageUrl={QUERY_IMAGE}
                   onDecide={decide}
                   pending={pending}
                   decidedBy={decidedByOther ? { name: '이수색', verdict: 'yes' } : null}

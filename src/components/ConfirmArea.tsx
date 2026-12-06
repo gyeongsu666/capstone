@@ -16,8 +16,6 @@ const verdictDone: Record<VerdictView, string> = {
 
 interface ConfirmAreaProps {
   candidate: CandidateView;
-  /** 기준 사진 */
-  queryImageUrl: string;
   onDecide: (verdict: VerdictView) => void;
   /** 저장 중인 판단 */
   pending?: VerdictView | null;
@@ -39,10 +37,9 @@ const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement &&
   (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
-/** 확인 영역: 기준 사진(왼쪽) ↔ 후보 하이라이트(오른쪽), 근거, 예/아니오/보류 */
+/** 확인 영역: 후보 인물 썸네일(왼쪽) ↔ 후보 장면 앞뒤 5초 영상(오른쪽), 근거, 예/아니오/보류. 기준 사진은 위쪽 기준 대상 줄에 있다 */
 export function ConfirmArea({
   candidate: c,
-  queryImageUrl,
   onDecide,
   pending = null,
   decidedBy = null,
@@ -96,8 +93,8 @@ export function ConfirmArea({
       <div style={{ display: 'flex', gap: compact ? 12 : 20, alignItems: 'flex-start' }}>
         <figure style={{ margin: 0, width: imgWidth, flex: 'none', textAlign: 'center' }}>
           <img
-            src={queryImageUrl}
-            alt="기준 사진"
+            src={c.scene.thumbnailUrl}
+            alt="후보 인물"
             style={{
               width: '100%',
               aspectRatio: '4 / 5',
@@ -107,7 +104,7 @@ export function ConfirmArea({
             }}
           />
           <figcaption style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 4 }}>
-            기준
+            후보 인물
           </figcaption>
         </figure>
         <figure

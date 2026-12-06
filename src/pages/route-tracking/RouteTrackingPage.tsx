@@ -367,7 +367,6 @@ export function RouteTrackingPage() {
         <div style={{ height: '100%', overflowY: 'auto' }}>
           <ConfirmArea
             candidate={current}
-            queryImageUrl={query.imageUrl ?? ''}
             onDecide={onDecide}
             pending={decide.isPending ? (decide.variables?.verdict ?? null) : null}
             decidedBy={
