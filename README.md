@@ -46,7 +46,7 @@
 | 도보 경로 | 카카오맵 도보 경로 API |
 | 영상 분석 / Re-ID | 미정 |
 | Backend / DB | 미정 (메타 DB + 벡터 DB 구성) |
-| Frontend | Vite + React 18 + TypeScript, Ant Design 5, TanStack Query, Zustand, react-kakao-maps-sdk, MSW 2 (테스트용 가짜 서버) |
+| Frontend | Vite + React 18 + TypeScript, Ant Design 5, TanStack Query, Zustand, react-kakao-maps-sdk |
 
 ## 검증 현황
 
@@ -55,59 +55,19 @@
 
 > 실제 CCTV는 접근이 제한되어 카메라별 녹화 영상을 사용합니다.
 
-## 프론트엔드 실행 (MSW 가짜 서버)
+## 프론트엔드 실행
 
-> MSW로 임시 테스트용 프론트입니다. 백엔드 없이 브라우저 안의 가짜 서버(MSW)로 모든 화면이 동작합니다.
-> 실제 백엔드 연결은 아직 하지 않았습니다. API 기준(docs 브랜치): [openapi.json](https://github.com/gyeongsu666/capstone/blob/docs/docs/api/openapi.json) + [프론트 API 요청서](https://github.com/gyeongsu666/capstone/blob/docs/docs/api/frontend-api-requests.md), 요구사항: [requirements.md](https://github.com/gyeongsu666/capstone/blob/docs/docs/requirements.md).
+Node.js 22.12 이상 또는 20.19 이상과 실행 중인 FastAPI 백엔드가 필요합니다.
 
-**준비물**: Node.js 22.12 이상(또는 20.19 이상), 크롬, 카카오 JavaScript 키
+```bash
+npm ci
+cp .env.example .env.local
+npm run dev
+```
 
-1. 받기
+`http://localhost:5173`에서 백엔드에 등록된 계정으로 로그인합니다. Vite가 `/api` 요청을 `API_PROXY_TARGET`으로 전달합니다. 기본값은 `http://127.0.0.1:8000`이며, 백엔드를 다른 포트에서 실행하면 `.env.local`에 해당 주소를 설정합니다.
 
-   ```bash
-   git clone -b frontend https://github.com/gyeongsu666/capstone.git
-   cd capstone
-   ```
-
-2. 라이브러리 설치(처음 한 번, `package.json`이 바뀌었을 때)
-
-   ```bash
-   npm install
-   ```
-
-3. 환경 변수: `.env.example`을 복사해 `.env.local`을 만들고 카카오 키를 넣습니다. `.env.local`은 저장소에 올리지 않습니다.
-
-   ```bash
-   VITE_KAKAO_MAP_KEY=카카오_JavaScript_키
-   VITE_USE_MOCK=true
-   VITE_API_BASE_URL=/api
-   # 실제 백엔드에 붙일 때만: VITE_USE_MOCK=false + 백엔드 주소(예: http://localhost:8000)
-   API_PROXY_TARGET=
-   ```
-
-   카카오 개발자 사이트 → 내 애플리케이션 → [앱] > [플랫폼 키] > [JavaScript 키]에서 키를 복사하고, 같은 화면의 **JavaScript SDK 도메인**에 `http://localhost:5173`을 등록해야 지도가 뜹니다. 제품 설정의 **카카오맵 사용 설정**도 켜 둡니다.
-
-4. 실행: 크롬에서 http://localhost:5173 을 엽니다. 끄려면 터미널에서 `Ctrl + C`.
-
-   ```bash
-   npm run dev
-   ```
-
-**테스트 계정** (가짜 서버 전용, 비밀번호 모두 `test1234`)
-
-| 아이디 | 역할 | 볼 수 있는 것 |
-| --- | --- | --- |
-| `admin` | 관리자 | 관리자 메뉴 + 모든 사건 |
-| `user1` | 수색 담당자 | 사건 #31, #32 |
-| `user2` | 수색 담당자 | 사건 #31, #29 (처음 로그인하면 비밀번호 변경, 새 비밀번호는 10자 이상) |
-
-화면 왼쪽 아래 **DEV** 버튼(개발 패널)으로 계정을 바로 바꾸거나, **데이터 초기화**로 시나리오 처음 상태로 돌아갈 수 있습니다. 가짜 데이터는 브라우저 localStorage에 저장되어 새로고침해도 유지됩니다.
-
-**둘러보기**
-
-1. `user1` → 사건 #31 → 동선 추적: 후보에서 `Y`(예) → 다음 구간 자동 검색 → 다음 후보, `N`(아니요) 뒤 8초 되돌리기, 결정 기록 탭에서 사유와 함께 번복
-2. 현재 위치 수색 → 실시간 감시 시작: 약 60초 뒤 출현 알림 → "맞아요"로 동선에 추가
-3. `admin` → 카메라·지도 설정 / 영상 등록·분석 / 시스템 설정·계정·이용 기록·데이터 보관
+카카오 일반·위성 지도를 사용하려면 `.env.local`에 `VITE_KAKAO_MAP_KEY`를 설정하고 카카오 JavaScript SDK 도메인에 개발 서버 주소를 등록합니다.
 
 **기타 명령**
 
@@ -117,8 +77,6 @@ npm run lint    # 코드 검사
 npm run gen:api # openapi/openapi.json(백엔드 docs 브랜치 복사본)으로 서버 타입 다시 만들기
 ```
 
-- 지도 데이터는 국립목포대학교 도림캠퍼스 건물 기준의 가짜 데이터입니다. 경로·현재 위치 범위 계산은 실제 계산이 아니라 정해 둔 값입니다.
-- 실제 영상이 없으면 재생기 자리에 "영상 없음(가짜 데이터)"이 표시됩니다. 직접 찍은 짧은 mp4를 `public/mock/clips/`에 넣을 수 있습니다.
 - 작업 규칙과 설계는 `CLAUDE.md`, `docs/`를 참고하세요.
 
 ## 문서

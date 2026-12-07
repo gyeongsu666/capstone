@@ -8,7 +8,6 @@ COPY . .
 # 카카오 JavaScript 키는 빌드할 때 화면 코드에 들어간다(브라우저에 공개되는 키, 카카오 사이트의 도메인 등록으로 제한)
 ARG VITE_KAKAO_MAP_KEY=""
 ENV VITE_KAKAO_MAP_KEY=$VITE_KAKAO_MAP_KEY \
-    VITE_USE_MOCK=false \
     VITE_API_BASE_URL=/api
 RUN npm run build
 

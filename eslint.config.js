@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
 
 export default tseslint.config(
-  { ignores: ['dist', 'public/mockServiceWorker.js', 'src/api/generated', 'docs/old-mockup'] },
+  { ignores: ['dist', 'src/api/generated', 'docs/old-mockup'] },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended, prettier],
@@ -24,7 +24,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/api/**/*.{ts,tsx}', 'src/mocks/**/*.{ts,tsx}'],
+    files: ['src/api/**/*.{ts,tsx}'],
     rules: { 'no-restricted-globals': 'off' },
   },
 );

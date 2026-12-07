@@ -1,6 +1,6 @@
 # LEFT 프론트엔드
 
-CCTV 기반 실종자 동선 추적 시스템(캡스톤디자인)의 웹 프론트엔드. 지금 단계는 **백엔드 없이 MSW 가짜 서버로 모든 화면을 동작시키는 테스트용 프론트**를 만드는 것이다. 백엔드(FastAPI)는 따로 개발 중이며, 나중에 MSW를 끄고 실제 서버에 연결한다.
+CCTV 기반 실종자 동선 추적 시스템의 웹 프론트엔드. 세션 인증과 데이터 조회·수정은 FastAPI 백엔드를 사용한다.
 
 ## 먼저 읽을 문서
 
@@ -9,16 +9,14 @@ CCTV 기반 실종자 동선 추적 시스템(캡스톤디자인)의 웹 프론�
 
 1. `docs/design.md` — 레이아웃, 색, 글꼴, 지도 표현, 공통 부품, 화면별 배치
 2. API: `docs` 브랜치 `docs/api/openapi.json`(기본 계약. 이 저장소의 `openapi/openapi.json`은 타입 생성용 복사본) + `docs` 브랜치 `docs/api/frontend-api-requests.md`(추가 요청 R1~R7과 프론트 정책 확정안)
-3. `docs/mock-scenario.md` — MSW 가짜 데이터와 시나리오, 개발 패널
-4. `docs` 브랜치 `docs/requirements.md` — 기능 요구사항(SYS00~02 번호의 출처)
-5. `docs/mockups/*.png` — 시안 두 장. 레이아웃 참고용. 색과 일부 배치는 `docs/design.md`의 "시안에서 바뀌는 점"을 따른다
+3. `docs` 브랜치 `docs/requirements.md` — 기능 요구사항(SYS00~02 번호의 출처)
+4. `docs/mockups/*.png` — 시안 두 장. 레이아웃 참고용. 색과 일부 배치는 `docs/design.md`의 "시안에서 바뀌는 점"을 따른다
 
 ## 기술 스택 (확정)
 
 - Vite + React 18 + TypeScript(strict). React 19로 올리지 않는다.
 - React Router 6, TanStack Query 5, Zustand, Ant Design 5
 - react-kakao-maps-sdk (카카오맵)
-- MSW 2 (가짜 서버)
 - HTML5 `<video>` (영상 재생, 별도 라이브러리 없음)
 - openapi-typescript: 백엔드 `openapi.json`으로 서버 타입 생성(`npm run gen:api`, TypeScript 6과 맞지 않아 설치하지 않고 npx로 실행). 통신은 직접 만든 `src/api/client.ts`(fetch) 사용
 - 글꼴 Pretendard
@@ -36,9 +34,8 @@ npm run lint
 
 ```bash
 VITE_KAKAO_MAP_KEY=<카카오 JavaScript 키>
-VITE_USE_MOCK=true          # true면 MSW 가짜 서버 사용
 VITE_API_BASE_URL=/api
-API_PROXY_TARGET=           # 실제 백엔드에 붙일 때만(예: http://localhost:8000). Vite proxy가 /api를 넘긴다
+API_PROXY_TARGET=http://127.0.0.1:8000  # 개발용 백엔드 주소
 ```
 
 `.env.example`에는 키 값 없이 위 이름만 적어 커밋한다. 카카오 개발자 사이트에 `http://localhost:5173`이 도메인으로 등록돼 있어야 지도가 뜬다.
@@ -52,7 +49,6 @@ src/
   components/   공통 부품(상태 배지, 후보 카드, 확인 영역, 장면 썸네일, 되돌리기 알림, 결정 기록 줄, 출현 알림, 사건 카드, 빈 화면 안내, 영상 재생기)
   map/          카카오맵 래퍼와 레이어(카메라, 도보 경로, 위험 지역, 동선, 현재 위치 범위, 범례, 레이어 토글)
   api/          서버 통신 전부: client, 서버 타입(server.ts, generated/), 변환(convert.ts, view/), 엔드포인트 함수, TanStack Query 훅
-  mocks/        MSW: browser.ts, handlers/, db(가짜 DB + localStorage 저장, 내부 타입 legacyTypes.ts), scenario(초기 데이터), dev-panel
   stores/       Zustand(로그인 사용자·CSRF 토큰(메모리), 지금 보는 검색, 선택된 후보, 검토/지도 전환 등 화면 상태)
   theme/        Antd 테마 토큰, 상태 색, 지도 색
   utils/        시각·경과 시간·유사도 표시 함수 등
@@ -72,13 +68,6 @@ public/mock/    가짜 썸네일, 영상
 - 인증: 세션 쿠키 `refind_session`(HttpOnly, 서버가 붙임) + 변경 요청마다 `X-CSRF-Token`(로그인·`/auth/me` 응답의 `csrf_token`, 메모리에만). 앱을 열 때 `/auth/me`로 로그인 상태 확인. POST에는 `Idempotency-Key`. 401 `UNAUTHENTICATED`/`SESSION_EXPIRED`면 로그인 화면, 403 `PASSWORD_CHANGE_REQUIRED`면 비밀번호 변경 화면. 맡지 않은 사건은 404로 오고 "사건을 찾을 수 없거나 접근 권한이 없습니다".
 - 에러 응답은 `{ request_id, error: { code, message, fields, context, retryable } }`. 화면 처리는 `code` 기준(예: `ALREADY_DECIDED`면 "OO님이 먼저 판단했어요", `VERSION_CONFLICT`면 최신 값을 다시 받고 사용자가 다시 실행 — 자동으로 덮어쓰지 않는다).
 - 수정 요청에는 응답의 `version`을 `expected_version`(사건 판단은 `expected_case_version`)으로 보낸다.
-
-**MSW**
-
-- `VITE_USE_MOCK=true`일 때만 켠다. 핸들러 주소와 응답 모양은 openapi.json(+ 확정안 R1~R7)과 정확히 같게.
-- 가짜 서버도 권한·CSRF·버전·첫 로그인 제한을 검사한다(역할, 맡은 사건). 화면에서만 숨기지 않는다. 가짜 DB의 정수 ID는 숫자 문자열로 두고, 트랙렛·판단·영상 등은 `pubId`로 서버 모양 ID를 만든다.
-- 모든 응답에 300~800ms 지연, 작업은 progress가 단계적으로 오른다. 실제 서버와 비슷한 조건에서 로딩·에러 화면이 만들어지게 한다.
-- 시나리오, 계정, 개발 패널은 `docs/mock-scenario.md`대로.
 
 **디자인**
 
@@ -115,15 +104,12 @@ public/mock/    가짜 썸네일, 영상
 
 - 화면 1~9단계(세팅 → 관리자 화면)와 백엔드 openapi.json 기준 API 전환 1~8단계는 끝났다(가짜 서버 기준).
 - openapi 1.1.0(R1~R8 반영)으로 타입을 다시 만들고 `src/api/server.ts`의 덧붙임을 지웠다(2026-11-28).
-- 실제 서버 연결: 로컬 백엔드(`capstone-backend/backend/tools/dev_local.py`)에 붙여 주요 화면을 확인했다. 실행은 `npx vite --mode realapi`(`.env.realapi.local`: `VITE_USE_MOCK=false`, `API_PROXY_TARGET=http://127.0.0.1:8000`). GPU 서버 배포본 연결은 아직이다.
+- 실제 서버 연결: 로컬 백엔드(`capstone-backend/backend/tools/dev_local.py`)에 붙여 주요 화면을 확인했다. 실행은 `npx vite --mode realapi`(`.env.realapi.local`: `API_PROXY_TARGET=http://127.0.0.1:8000`). GPU 서버 배포본 연결은 아직이다.
 
-## 진행 보고
 
-완료를 보고할 때 **"가짜 서버 기준 완료"**와 **"실제 서버 연결 완료"**를 구분한다. 지금은 로컬 실제 서버 연결까지 확인했고, GPU 서버 배포본 연결은 남았다.
 
 ## 아직 정해지지 않은 것
 
-- 보행 속도(평소·최대)·유사도 기본값·출현 알림 높음 기준·범위 밖 기준·현재 위치 3단계 비율의 실제 숫자(MSW는 `docs/mock-scenario.md`의 임시값 사용)
 - 세션 만료 시간(가짜 서버 60분), 비밀번호 규칙(openapi.json 제안 10~128자)
 - 검색이 낡는(stale) 정확한 조건, 감시 시작 조건 — 가짜 서버는 위 "동작 규칙"대로 해석했다
 - 백엔드가 명세를 바꿀 수 있음. 새 `openapi.json`이 오면 차이를 정리해 사용자에게 먼저 보여준다
