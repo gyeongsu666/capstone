@@ -1,0 +1,45 @@
+.campus-place-label,
+.campus-distance-point {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #003a8c;
+  color: white;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.campus-distance-point {
+  border-radius: 50%;
+}
+.campus-measure,
+.campus-scale {
+  position: absolute;
+  right: 52px;
+  z-index: 12;
+  background: rgba(255, 255, 255, 0.94);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.campus-measure {
+  bottom: 49px;
+}
+.campus-measure [role='status'] {
+  padding: 0 8px;
+}
+.campus-scale {
+  bottom: 12px;
+  padding: 2px 5px;
+  pointer-events: none;
+}
+.campus-scale span {
+  display: block;
+  border: solid #333;
+  border-width: 0 1px 2px;
+  text-align: center;
+}
+[data-measuring='true'] canvas {
+  cursor: crosshair !important;
+}
+[data-measuring='true'] [data-map-overlays] * {
+  pointer-events: none !important;
+}

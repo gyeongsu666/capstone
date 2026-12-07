@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Map, useKakaoLoader, ZoomControl } from 'react-kakao-maps-sdk';
 import { Button, Segmented, Spin } from 'antd';
 import { EnvironmentOutlined, WarningOutlined } from '@ant-design/icons';
-import type { LatLngView } from '@/api/view';
+import type { CameraView, LatLngView } from '@/api/view';
 import { Campus3DMap } from '@/map/campus3d/Campus3DMap';
 import { getWebGLSupport, isForce3D, setForce3D } from '@/map/campus3d/webglSupport';
 
@@ -29,6 +29,7 @@ function loadSavedMode(): MapMode {
 }
 
 interface KakaoMapProps {
+  campusToolCameras?: CameraView[];
   /** 지도 위에 그리는 레이어(MapPolygon · MapPolyline · MapOverlay) */
   children?: ReactNode;
   center?: LatLngView;
@@ -42,6 +43,8 @@ interface KakaoMapProps {
   /** 왼쪽 위 아래 줄(범위 재생 막대). 레이어 토글과 겹치지 않게 그 밑에 쌓는다 */
   belowTopLeft?: ReactNode;
   onClick?: (pos: LatLngView) => void;
+  /** 지도 커서 모양(위치 찍기·그리기 모드에서는 'crosshair') */
+  cursor?: 'grab' | 'crosshair';
   style?: CSSProperties;
 }
 
@@ -124,6 +127,8 @@ export function KakaoMap(props: KakaoMapProps) {
           center={props.center}
           fitTo={props.fitTo}
           topView={mode === 'campus2d'}
+          campusToolCameras={props.campusToolCameras}
+          cursor={props.cursor}
           onClick={props.onClick}
         >
           {props.children}

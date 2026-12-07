@@ -5,11 +5,12 @@ import {
   HomeOutlined,
   MinusOutlined,
   PlusOutlined,
+  QuestionCircleOutlined,
   TagOutlined,
 } from '@ant-design/icons';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { LatLngView } from '@/api/view';
+import type { CameraView, LatLngView } from '@/api/view';
 import { buildings, colors, type Category } from '@/map/campus3d/campus-data';
 import { latLngToScene, sceneToLatLng } from '@/map/campus3d/campusGeo';
 import { isOccludedByBuildings, snapOutsideBuilding } from '@/map/campus3d/cameraVisibility';
@@ -22,6 +23,9 @@ import {
   type MapPolylineProps,
   type OverlayRegistration,
 } from '@/map/primitives';
+
+import { CampusPlaceSearch, PlanDistanceTool, type MeasureClick } from './CampusMapTools';
+import './campusTools.css';
 
 interface CachedOverlay extends OverlayRegistration {
   sx: number;
@@ -39,10 +43,12 @@ interface ClickablePolylineEntry {
 }
 
 interface Campus3DMapProps {
+  campusToolCameras?: CameraView[];
   children?: ReactNode;
   center?: LatLngView;
   fitTo?: LatLngView[];
   topView: boolean;
+  cursor?: 'grab' | 'crosshair';
   onClick?: (pos: LatLngView) => void;
 }
 
@@ -163,12 +169,23 @@ function pointToSegmentDistSq(
   return (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
 }
 
-export function Campus3DMap({ children, center, fitTo, topView, onClick }: Campus3DMapProps) {
+export function Campus3DMap({
+  children,
+  center,
+  fitTo,
+  topView,
+  campusToolCameras,
+  cursor = 'grab',
+  onClick,
+}: Campus3DMapProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [overlayContainer, setOverlayContainer] = useState<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [showBuildingLabels, setShowBuildingLabels] = useState(true);
 
+  const northRef = useRef<HTMLSpanElement>(null);
+  const scaleRef = useRef<HTMLSpanElement>(null);
+  const measureClickRef = useRef<MeasureClick>(null);
   const onClickRef = useRef(onClick);
   const topViewRef = useRef(topView);
   const showLabelsRef = useRef(showBuildingLabels);
@@ -178,6 +195,8 @@ export function Campus3DMap({ children, center, fitTo, topView, onClick }: Campu
     setTopView: (top: boolean) => void;
     zoom: (factor: number) => void;
     reset: () => void;
+    faceNorth: () => void;
+    focusPlace: (point: LatLngView) => void;
     invalidate: () => void;
   } | null>(null);
 
@@ -494,6 +513,21 @@ export function Campus3DMap({ children, center, fitTo, topView, onClick }: Campu
       }
 
       renderer.render(scene, camera);
+      if (northRef.current) {
+        northRef.current.style.transform = `rotate(${controls.getAzimuthalAngle()}rad)`;
+      }
+      if (scaleRef.current) {
+        // 화면 중앙에서 지면과 만나는 깊이로 수평 픽셀 한 칸의 거리를 구한다.
+        const depth = (camera.position.y - 0.5) / Math.cos(controls.getPolarAngle());
+        const metersPerPixel = 2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / viewport.h;
+        if (metersPerPixel > 0) {
+          const limit = metersPerPixel * 90;
+          const unit = 10 ** Math.floor(Math.log10(limit));
+          const meters = unit * (limit >= 5 * unit ? 5 : limit >= 2 * unit ? 2 : 1);
+          scaleRef.current.style.width = `${meters / metersPerPixel}px`;
+          scaleRef.current.textContent = `${meters} m`;
+        }
+      }
 
       const w = viewport.w;
       const h = viewport.h;
@@ -643,6 +677,22 @@ export function Campus3DMap({ children, center, fitTo, topView, onClick }: Campu
         controls.update();
         invalidate();
       },
+      faceNorth: () => {
+        goal = null;
+        const offset = camera.position.clone().sub(controls.target);
+        offset.set(0, offset.y, Math.hypot(offset.x, offset.z));
+        camera.position.copy(controls.target).add(offset);
+        controls.update();
+        invalidate();
+      },
+      focusPlace: (point) => {
+        const { x, z } = latLngToScene(point);
+        const target = new THREE.Vector3(x, 0, z);
+        const offset = camera.position.clone().sub(controls.target);
+        offset.setLength(Math.min(offset.length(), 220));
+        goal = { camera: target.clone().add(offset), target };
+        invalidate();
+      },
       reset: () => fitPoints([], topViewRef.current, false),
       invalidate,
     };
@@ -675,7 +725,12 @@ export function Campus3DMap({ children, center, fitTo, topView, onClick }: Campu
       pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
 
-      if (!raycaster.ray.intersectPlane(groundPlane, hitPoint)) return;
+      const hasGroundHit = raycaster.ray.intersectPlane(groundPlane, hitPoint) !== null;
+      if (measureClickRef.current) {
+        if (hasGroundHit) measureClickRef.current(sceneToLatLng(hitPoint.x, hitPoint.z));
+        return;
+      }
+      if (!hasGroundHit) return;
 
       if (clickablePolylinesRef.current.size > 0) {
         let bestEntry: ClickablePolylineEntry | null = null;
@@ -771,6 +826,8 @@ export function Campus3DMap({ children, center, fitTo, topView, onClick }: Campu
     sceneActionsRef.current?.setTopView(topView);
   }, [topView]);
 
+  const invalidateTools = useCallback(() => sceneActionsRef.current?.invalidate(), []);
+
   if (failed) {
     return (
       <div
@@ -837,9 +894,19 @@ export function Campus3DMap({ children, center, fitTo, topView, onClick }: Campu
 
         {/* 동적 LEFT 마커·오버레이 호스트 */}
         <div
+          data-map-overlays
           ref={setOverlayContainer}
           style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 5 }}
         />
+
+        {campusToolCameras && <>
+          <CampusPlaceSearch cameras={campusToolCameras} onFocus={(p) => sceneActionsRef.current?.focusPlace(p)} />
+          {topView && <>
+            <div className="campus-scale" aria-label="화면 중앙 축척"><span ref={scaleRef} /></div>
+            {cursor !== 'crosshair' && <PlanDistanceTool clickRef={measureClickRef}
+              hostRef={hostRef} groupRef={dynamicGroupRef} invalidate={invalidateTools} />}
+          </>}
+        </>}
 
         {/* 오른쪽 아래 3D 캠퍼스 조작 버튼 */}
         <div
@@ -870,8 +937,13 @@ export function Campus3DMap({ children, center, fitTo, topView, onClick }: Campu
           <Tooltip title="캠퍼스 전체 보기" placement="left">
             <Button size="small" icon={<HomeOutlined />} onClick={() => sceneActionsRef.current?.reset()} />
           </Tooltip>
+          {campusToolCameras && <Tooltip title="북쪽으로 정렬" placement="left">
+            <Button size="small" aria-label="북쪽으로 정렬" onClick={() => sceneActionsRef.current?.faceNorth()}>
+              <span ref={northRef} aria-hidden="true" style={{ display: 'inline-block', color: '#a8071a', fontWeight: 700 }}>↑N</span>
+            </Button>
+          </Tooltip>}
           <Tooltip title="좌클릭 드래그: 이동 · 우클릭(또는 Shift+드래그): 회전 · 휠: 확대/축소" placement="left">
-            <Button size="small" icon={<CompassOutlined />} style={{ cursor: 'default' }} />
+            <Button size="small" aria-label="지도 조작 안내" icon={campusToolCameras ? <QuestionCircleOutlined /> : <CompassOutlined />} style={{ cursor: 'default' }} />
           </Tooltip>
         </div>
 

@@ -196,6 +196,8 @@ export function CameraMapPage() {
         map={
           <KakaoMap
             fitTo={fitTo}
+            campusToolCameras={cameras}
+            cursor={picking || zoneDraft || edgeDraft ? 'crosshair' : 'grab'}
             onClick={onMapClick}
             topLeft={<LayerToggle options={LAYER_OPTIONS} value={layers} onToggle={toggle} />}
             bottomLeft={
