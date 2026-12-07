@@ -99,6 +99,8 @@ export function ConfirmArea({
               width: '100%',
               aspectRatio: '4 / 5',
               objectFit: 'cover',
+              // 사람 박스는 세로로 길어 가운데 맞춤이면 머리가 잘린다: 위쪽(얼굴)부터 보이게
+              objectPosition: 'center top',
               borderRadius: 6,
               display: 'block',
             }}
