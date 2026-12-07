@@ -11,7 +11,7 @@ import {
   Typography,
   type TableProps,
 } from 'antd';
-import { AimOutlined, UndoOutlined, WarningOutlined } from '@ant-design/icons';
+import { AimOutlined, CloseOutlined, UndoOutlined, WarningOutlined } from '@ant-design/icons';
 import { useCorrectWalkEdge, useSettingsForm } from '@/api/admin';
 import { isApiError } from '@/api/client';
 import type { LatLngView, WalkEdgeView } from '@/api/view';
@@ -121,6 +121,7 @@ interface WalkEdgePanelProps {
   locationById?: Record<string, LatLngView>;
   selectedId: string | null;
   onSelect: (edge: WalkEdgeView) => void;
+  onClearSelection?: () => void;
   edgeDraft?: EdgePathDraft | null;
   onEdgeDraftChange?: (draft: EdgePathDraft | null) => void;
 }
@@ -132,6 +133,7 @@ export function WalkEdgePanel({
   locationById,
   selectedId,
   onSelect,
+  onClearSelection,
   edgeDraft,
   onEdgeDraftChange,
 }: WalkEdgePanelProps) {
@@ -254,6 +256,13 @@ export function WalkEdgePanel({
           {detourCount > 0 && <Tag color="orange">우회 의심 {detourCount}건</Tag>}
         </Space>
       }
+      extra={
+        selectedId && !edgeDraft && onClearSelection ? (
+          <Button size="small" icon={<CloseOutlined />} onClick={onClearSelection}>
+            선택 해제
+          </Button>
+        ) : null
+      }
       styles={{ body: { padding: 0 } }}
     >
       {edgeDraft && (
@@ -310,7 +319,7 @@ export function WalkEdgePanel({
         dataSource={sorted}
         pagination={{ pageSize: 8, size: 'small', hideOnSinglePage: true }}
         onRow={(e) => ({
-          onClick: () => onSelect(e),
+          onClick: () => (e.id === selectedId && onClearSelection ? onClearSelection() : onSelect(e)),
           style: { cursor: 'pointer', background: e.id === selectedId ? '#e6f0ff' : undefined },
         })}
       />

@@ -42,7 +42,10 @@ export function WalkEdgeLayer({
             {e.detourSuspected && (
               <CustomOverlayMap position={midpoint(e.path)} zIndex={16} clickable>
                 <span
-                  onClick={() => onSelect?.(e)}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    onSelect?.(e);
+                  }}
                   style={{
                     display: 'inline-block',
                     padding: '1px 6px',

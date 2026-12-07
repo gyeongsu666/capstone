@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App, Button } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import {
@@ -73,6 +73,22 @@ export function CameraMapPage() {
   const [edgeDraft, setEdgeDraft] = useState<EdgePathDraft | null>(null);
   const [zoneDraft, setZoneDraft] = useState<ZoneDraft | null>(null);
   const [recalcTask, setRecalcTask] = useState<string | null>(null);
+  const polylineHandledRef = useRef(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (edgeDraft) {
+        setEdgeDraft(null);
+        return;
+      }
+      if (selectedEdge !== null) {
+        setSelectedEdge(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [edgeDraft, selectedEdge]);
 
   const recalc = useRecalculateWalkEdges();
   const recalcQuery = useTaskPolling(recalcTask, (t) => {
@@ -123,6 +139,14 @@ export function CameraMapPage() {
     if (picking) {
       setDraftLocation(pos);
       setPicking(false);
+      return;
+    }
+    if (polylineHandledRef.current) {
+      polylineHandledRef.current = false;
+      return;
+    }
+    if (selectedEdge !== null) {
+      setSelectedEdge(null);
     }
   };
 
@@ -210,7 +234,11 @@ export function CameraMapPage() {
                 selectedEdgeId={selectedEdge}
                 onSelect={(e: WalkEdgeView) => {
                   if (picking || zoneDraft || edgeDraft) return;
-                  setSelectedEdge(e.id);
+                  polylineHandledRef.current = true;
+                  queueMicrotask(() => {
+                    polylineHandledRef.current = false;
+                  });
+                  setSelectedEdge((prev) => (prev === e.id ? null : e.id));
                 }}
               />
             )}
@@ -334,6 +362,7 @@ export function CameraMapPage() {
               locationById={locationById}
               selectedId={selectedEdge}
               onSelect={(e) => setSelectedEdge(e.id)}
+              onClearSelection={() => setSelectedEdge(null)}
               edgeDraft={edgeDraft}
               onEdgeDraftChange={(d) => {
                 if (d) {
