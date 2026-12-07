@@ -131,7 +131,7 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
           rules={[{ required: true, message: '영상 파일을 고르세요.' }]}
           valuePropName="file"
           getValueFromEvent={(e: { file: File }) => e.file}
-          extra="2GB까지. 파일 이름에 fail이 들어가면 가짜 서버가 분석 실패로 처리해요."
+          extra="2GB까지"
         >
           <Upload accept="video/*" maxCount={1} beforeUpload={() => false} showUploadList={false}>
             <Button icon={<UploadOutlined />}>{file ? file.name : '파일 고르기'}</Button>

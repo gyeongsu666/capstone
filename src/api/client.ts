@@ -173,7 +173,7 @@ export async function request<T>(
   try {
     return JSON.parse(text) as T;
   } catch {
-    // 예: 가짜 서버 핸들러가 없어 개발 서버가 index.html을 돌려준 경우
+    // 예: API 프록시 설정이 없거나 서버가 index.html을 돌려준 경우
     throw new ApiError(res.status, 'INVALID_RESPONSE', '서버 응답을 읽지 못했어요.');
   }
 }

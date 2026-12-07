@@ -82,7 +82,7 @@ function useFrameTime(
   return t;
 }
 
-const NO_MEDIA = '영상 없음(가짜 데이터)';
+const NO_MEDIA = '영상을 불러올 수 없어요';
 
 interface VideoPlayerProps {
   scene: SceneView;

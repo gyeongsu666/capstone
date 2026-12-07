@@ -17,7 +17,7 @@ export const scene = (code: string, hhmm: string, color = 'red'): SceneView => (
   startAt: today(hhmm),
   endAt: today(hhmm),
   thumbnailUrl: thumb(color),
-  // 파일이 없으므로 재생기는 "영상 없음(가짜 데이터)"로 바뀐다
+  // 파일이 없으므로 재생기는 "영상을 불러올 수 없어요" 안내를 보여 준다
   highlightUrl: `/mock/clips/${code.toLowerCase()}-highlight.mp4`,
   videoUrl: `/mock/clips/${code.toLowerCase()}.mp4`,
   clipStartSec: 12,
