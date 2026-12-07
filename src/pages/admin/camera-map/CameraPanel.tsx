@@ -43,6 +43,7 @@ export function CameraPanel({
   onDone,
   onPreview,
 }: CameraPanelProps) {
+
   const [form] = Form.useForm<FormValues>();
   const { message } = App.useApp();
   const create = useCreateCamera();
@@ -147,7 +148,13 @@ export function CameraPanel({
               type={picking ? 'primary' : 'default'}
               onClick={onPickLocation}
             >
-              {picking ? '지도를 누르세요' : isNew ? '위치 찍기' : '위치 옮기기'}
+              {picking
+                ? draftLocation
+                  ? '위치 확정'
+                  : '지도를 누르세요'
+                : isNew
+                  ? '위치 찍기'
+                  : '위치 옮기기'}
             </Button>
           </Space>
         </Form.Item>

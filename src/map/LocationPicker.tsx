@@ -39,6 +39,7 @@ export function LocationPicker({
       <KakaoMap
         fitTo={fitTo}
         level={4}
+        cursor="crosshair"
         onClick={onChange}
         bottomLeft={
           <span

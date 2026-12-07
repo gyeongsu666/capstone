@@ -189,6 +189,9 @@ export function Campus3DMap({
   const onClickRef = useRef(onClick);
   const topViewRef = useRef(topView);
   const showLabelsRef = useRef(showBuildingLabels);
+  const cursorRef = useRef<'grab' | 'crosshair'>(cursor);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isDraggingRef = useRef(false);
 
   const sceneActionsRef = useRef<{
     fitPoints: (pts: LatLngView[], top: boolean, immediate?: boolean) => void;
@@ -207,6 +210,13 @@ export function Campus3DMap({
   useEffect(() => {
     topViewRef.current = topView;
   }, [topView]);
+
+  useEffect(() => {
+    cursorRef.current = cursor;
+    if (!isDraggingRef.current && canvasRef.current) {
+      canvasRef.current.style.cursor = cursor;
+    }
+  }, [cursor]);
 
   // Dynamic overlay registries
   const polygonSpecsRef = useRef(new Map<string, MapPolygonProps>());
@@ -327,6 +337,7 @@ export function Campus3DMap({
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    canvasRef.current = renderer.domElement;
     el.prepend(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -355,7 +366,7 @@ export function Campus3DMap({
     controls.minDistance = 45;
     controls.maxDistance = 2400;
     controls.maxPolarAngle = Math.PI / 2.12;
-    renderer.domElement.style.cursor = 'grab';
+    renderer.domElement.style.cursor = cursorRef.current;
 
     scene.add(new THREE.HemisphereLight('#ffffff', '#94a682', 1.65));
     const sun = new THREE.DirectionalLight('#fff7e8', 1.55);
@@ -442,19 +453,19 @@ export function Campus3DMap({
     scene.add(crowns, trunks);
 
     // 건물 466동 (캠퍼스 건물 = 카테고리별 색상, 주변 민가/원룸 = 은은한 연회색)
-    if (assets.roofGeometry) {
-      scene.add(new THREE.Mesh(assets.roofGeometry, lambert('#f1f0e8')));
-    }
+    const buildingMeshes: THREE.Mesh[] = [];
+    const addBuildingMesh = (geom: THREE.BufferGeometry | null | undefined, mat: THREE.Material) => {
+      if (!geom) return;
+      const mesh = new THREE.Mesh(geom, mat);
+      scene.add(mesh);
+      buildingMeshes.push(mesh);
+    };
+    addBuildingMesh(assets.roofGeometry, lambert('#f1f0e8'));
     (Object.keys(assets.wallGeometries) as Category[]).forEach((cat) => {
-      const g = assets.wallGeometries[cat];
-      if (g) scene.add(new THREE.Mesh(g, lambert(colors[cat])));
+      addBuildingMesh(assets.wallGeometries[cat], lambert(colors[cat]));
     });
-    if (assets.surroundingRoofGeometry) {
-      scene.add(new THREE.Mesh(assets.surroundingRoofGeometry, lambert('#e6e6e2')));
-    }
-    if (assets.surroundingWallGeometry) {
-      scene.add(new THREE.Mesh(assets.surroundingWallGeometry, lambert('#d3d5cf')));
-    }
+    addBuildingMesh(assets.surroundingRoofGeometry, lambert('#e6e6e2'));
+    addBuildingMesh(assets.surroundingWallGeometry, lambert('#d3d5cf'));
     if (assets.buildingEdgeGeometry) {
       scene.add(new THREE.LineSegments(assets.buildingEdgeGeometry, lineMat('#5c7068', 0.28)));
     }
@@ -702,10 +713,12 @@ export function Campus3DMap({
 
     controls.addEventListener('start', () => {
       goal = null;
+      isDraggingRef.current = true;
       renderer.domElement.style.cursor = 'grabbing';
     });
     controls.addEventListener('end', () => {
-      renderer.domElement.style.cursor = 'grab';
+      isDraggingRef.current = false;
+      renderer.domElement.style.cursor = cursorRef.current;
     });
     controls.addEventListener('change', invalidate);
 
@@ -730,9 +743,28 @@ export function Campus3DMap({
         if (hasGroundHit) measureClickRef.current(sceneToLatLng(hitPoint.x, hitPoint.z));
         return;
       }
-      if (!hasGroundHit) return;
+      const groundDist = hasGroundHit ? camera.position.distanceTo(hitPoint) : Infinity;
 
-      if (clickablePolylinesRef.current.size > 0) {
+      // 3D 비스듬한 시점에서 건물 외벽·지붕 클릭 시 건물을 뚫고 뒤쪽 바닥에 찍히는 시차 오차 방지
+      let hitBuilding = false;
+      const bldgHits = raycaster.intersectObjects(buildingMeshes, false);
+      if (bldgHits.length > 0 && bldgHits[0].distance < groundDist) {
+        const hit = bldgHits[0];
+        hitPoint.copy(hit.point);
+        // 외벽 클릭이면 법선 바깥쪽 0.6m 지점으로 보정해 건물 표면에 정확히 부착
+        if (hit.face && Math.abs(hit.face.normal.y) < 0.5) {
+          const nLen = Math.hypot(hit.face.normal.x, hit.face.normal.z);
+          if (nLen > 1e-4) {
+            hitPoint.x += (hit.face.normal.x / nLen) * 0.6;
+            hitPoint.z += (hit.face.normal.z / nLen) * 0.6;
+          }
+        }
+        hitBuilding = true;
+      } else if (!hasGroundHit) {
+        return;
+      }
+
+      if (!hitBuilding && clickablePolylinesRef.current.size > 0) {
         let bestEntry: ClickablePolylineEntry | null = null;
         let bestD2 = 9 * 9;
         clickablePolylinesRef.current.forEach((entry) => {
@@ -794,6 +826,8 @@ export function Campus3DMap({
       localMaterials.forEach((m) => m.dispose());
       renderer.dispose();
       renderer.domElement.remove();
+      canvasRef.current = null;
+      isDraggingRef.current = false;
       sceneActionsRef.current = null;
     };
   }, [syncPolygon, syncPolyline]);

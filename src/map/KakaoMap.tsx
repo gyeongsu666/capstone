@@ -106,7 +106,15 @@ export function KakaoMap(props: KakaoMapProps) {
   const kakaoType: BaseMapType = shownMode === 'kakao-hybrid' ? 'HYBRID' : 'ROADMAP';
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%', ...style }}>
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        cursor: props.cursor === 'crosshair' ? 'crosshair' : undefined,
+        ...style,
+      }}
+    >
       {autoSwitched && !KAKAO_KEY ? (
         <Notice
           title="그래픽 가속이 꺼져 있어 3D 캠퍼스 지도를 열지 않았어요"

@@ -61,6 +61,7 @@ export function CameraMapPage() {
       }),
     [rawCameras, videoStats],
   );
+
   const { data: zones = [] } = useDangerZones();
   const { data: edges = [] } = useWalkEdges();
   const { layers, toggle } = useLayerToggle<LayerKey>({ camera: true, danger: true, edges: true });
@@ -82,13 +83,17 @@ export function CameraMapPage() {
         setEdgeDraft(null);
         return;
       }
+      if (picking) {
+        setPicking(false);
+        return;
+      }
       if (selectedEdge !== null) {
         setSelectedEdge(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [edgeDraft, selectedEdge]);
+  }, [edgeDraft, picking, selectedEdge]);
 
   const recalc = useRecalculateWalkEdges();
   const recalcQuery = useTaskPolling(recalcTask, (t) => {
@@ -138,7 +143,6 @@ export function CameraMapPage() {
     }
     if (picking) {
       setDraftLocation(pos);
-      setPicking(false);
       return;
     }
     if (polylineHandledRef.current) {
@@ -181,6 +185,7 @@ export function CameraMapPage() {
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => {
+                setEdgeDraft(null);
                 setZoneDraft(null);
                 setCameraEdit({ mode: 'new' });
                 setDraftLocation(null);
@@ -215,7 +220,9 @@ export function CameraMapPage() {
                     ? '지도를 눌러 도보 경로 경유점을 찍으세요'
                     : zoneDraft
                       ? '지도를 눌러 위험 지역을 그리세요'
-                      : '지도를 눌러 카메라 위치를 찍으세요'}
+                      : draftLocation
+                        ? '지도를 다시 눌러 위치를 미세 조정하세요 (완료: 위치 확정 또는 등록 · Esc)'
+                        : '지도를 눌러 카메라 위치를 찍으세요'}
                 </span>
               ) : (
                 <MapLegend
