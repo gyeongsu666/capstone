@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { isApiError, request } from '@/api/client';
+import { POLL_FAST_MS, POLL_IDLE_STATS_MS } from '@/api/polling';
 import { queryKeys } from '@/api/queryKeys';
 import { fetchAll, idServer, lineServer, pointServer, polygonServer } from '@/api/convert';
 import type {
@@ -236,7 +237,7 @@ export function useVideos(params: { status?: AnalysisStatusView; cameraId?: stri
       q.state.data?.pages.some((p) =>
         p.items.some((v) => v.analysis.status === 'queued' || v.analysis.status === 'running'),
       )
-        ? 2500
+        ? POLL_FAST_MS
         : false,
   });
   const items = result.data?.pages.flatMap((p) => p.items.map(fromServerVideo)) ?? [];
@@ -255,7 +256,7 @@ export function useVideoStats(enabled = true) {
     enabled,
     refetchInterval: (q) => {
       const s = q.state.data?.by_status;
-      return s && s.queued + s.running > 0 ? 2500 : 30_000;
+      return s && s.queued + s.running > 0 ? POLL_FAST_MS : POLL_IDLE_STATS_MS;
     },
   });
 }
@@ -383,9 +384,16 @@ export function useSaveSettings() {
           alert_high_threshold: v.alertHighThreshold ?? undefined,
           // R5: 비우면 null을 보내 예외 기준을 해제한다
           out_of_filter_threshold: v.outOfFilterThreshold ?? null,
-          area_level_ratios: [v.areaLevelRatios.high, v.areaLevelRatios.mid, 1],
+          area_level_ratios:
+            v.areaLevelRatios.high !== null && v.areaLevelRatios.mid !== null
+              ? [v.areaLevelRatios.high, v.areaLevelRatios.mid, 1]
+              : undefined,
           area_buffer_m: v.areaBufferM ?? undefined,
-          max_upload_bytes: v.maxUploadMb === null ? undefined : v.maxUploadMb * 1_000_000,
+          // A4: 비우면 null을 보내 용량 제한 없음으로 되돌린다
+          max_upload_bytes:
+            v.maxUploadMb === null || v.maxUploadMb === undefined
+              ? null
+              : Math.round(v.maxUploadMb * 1_000_000),
           expected_version: v.version,
         } satisfies ServerSystemSettingsPatch,
       }),

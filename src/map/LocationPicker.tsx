@@ -33,6 +33,13 @@ export function LocationPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [cameras.length],
   );
+  const sectorPath = useMemo(
+    () =>
+      value && directionDeg !== null && directionDeg !== undefined
+        ? buildClippedSectorLatLng(value, directionDeg, fovDeg ?? 90)
+        : null,
+    [value, directionDeg, fovDeg],
+  );
 
   return (
     <div style={{ height, borderRadius: 6, overflow: 'hidden', border: '1px solid #d9d9d9' }}>
@@ -56,9 +63,9 @@ export function LocationPicker({
         }
       >
         <CameraLayer cameras={cameras} showSectors={false} />
-        {value && directionDeg !== null && directionDeg !== undefined && (
+        {sectorPath && (
           <Polygon
-            path={buildClippedSectorLatLng(value, directionDeg, fovDeg ?? 90)}
+            path={sectorPath}
             strokeWeight={1.5}
             strokeColor={PRIMARY}
             strokeOpacity={0.8}

@@ -49,3 +49,11 @@ export const layoutColor = {
   siderCardBg: '#1f2940',
   pageBg: '#f3f5f8',
 } as const;
+
+/** 글자 색(흰 바탕 기준) */
+export const textColor = {
+  /** 보조 설명 */
+  secondary: 'rgba(0,0,0,0.55)',
+  /** 번호·빈 값 등 약한 표시 */
+  muted: 'rgba(0,0,0,0.45)',
+} as const;

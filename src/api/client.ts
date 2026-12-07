@@ -117,18 +117,41 @@ function onSessionLost(code: string) {
   queryClient.clear();
 }
 
+/** 403 CSRF_INVALID 복구용: /auth/me에서 최신 CSRF 토큰만 받아 메모리를 갱신한다. */
+async function refreshCsrfToken(signal?: AbortSignal): Promise<string | null> {
+  try {
+    const res = await fetch(buildUrl('/auth/me'), {
+      method: 'GET',
+      credentials: 'same-origin',
+      signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { csrf_token?: unknown };
+    if (typeof data.csrf_token === 'string' && data.csrf_token) {
+      useAuthStore.getState().setCsrfToken(data.csrf_token);
+      return data.csrf_token;
+    }
+  } catch {
+    // 네트워크 실패 등은 원래 CSRF 오류를 그대로 돌려준다
+  }
+  return null;
+}
+
 export async function request<T>(
   method: Method,
   path: string,
   options: RequestOptions = {},
+  _csrfRetried = false,
 ): Promise<T> {
   const headers: Record<string, string> = {};
   if (method !== 'GET') {
     const csrf = useAuthStore.getState().csrfToken;
     if (csrf) headers['X-CSRF-Token'] = csrf;
   }
-  if (method === 'POST') {
-    headers['Idempotency-Key'] = options.idempotencyKey ?? crypto.randomUUID();
+  const idempotencyKey =
+    method === 'POST' ? (options.idempotencyKey ?? crypto.randomUUID()) : undefined;
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
   }
 
   let body: BodyInit | undefined;
@@ -156,6 +179,13 @@ export async function request<T>(
 
   if (!res.ok) {
     const error = await parseError(res);
+    // 다른 탭 비밀번호 변경·세션 회전 등으로 403 CSRF_INVALID가 오면 토큰 갱신 후 1회 재시도
+    if (res.status === 403 && error.code === 'CSRF_INVALID' && method !== 'GET' && !_csrfRetried) {
+      const freshToken = await refreshCsrfToken(options.signal);
+      if (freshToken) {
+        return request<T>(method, path, { ...options, idempotencyKey }, true);
+      }
+    }
     if (res.status === 401 && SESSION_LOST_CODES.has(error.code)) onSessionLost(error.code);
     // 첫 로그인 비밀번호 변경 전: 라우트 가드가 비밀번호 변경 화면으로 보낸다.
     if (error.code === 'PASSWORD_CHANGE_REQUIRED') {

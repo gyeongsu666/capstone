@@ -43,6 +43,8 @@ export function SystemSettingsTab() {
   const missing =
     data.similarityThresholdDefault === null ||
     data.alertHighThreshold === null ||
+    data.areaLevelRatios.high === null ||
+    data.areaLevelRatios.mid === null ||
     PERSON_TYPES.some(([t]) => data.walkSpeeds[t].speedMps === null);
 
   const num = (
@@ -156,14 +158,30 @@ export function SystemSettingsTab() {
               ['areaLevelRatios', 'high'],
               '높음 범위 비율',
               { min: 0.05, max: 0.95, step: 0.05 },
-              '최대 이동 거리 대비 누적 비율',
+              '최대 이동 거리 대비 누적 비율 (미설정 시 비어 있음)',
             )}
-            {num(
-              ['areaLevelRatios', 'mid'],
-              '중간 범위 비율',
-              { min: 0.05, max: 0.95, step: 0.05 },
-              '높음보다 크고 1보다 작아야 해요. 낮음은 1(전체)',
-            )}
+            <Form.Item
+              name={['areaLevelRatios', 'mid']}
+              label="중간 범위 비율"
+              extra="높음보다 크고 1보다 작아야 해요. 낮음은 1(전체)"
+              dependencies={[['areaLevelRatios', 'high']]}
+              rules={[
+                { required: true, message: '값을 넣으세요.' },
+                ({ getFieldValue }) => ({
+                  validator: (_, v) => {
+                    const high = getFieldValue(['areaLevelRatios', 'high']);
+                    if (v === null || v === undefined || high === null || high === undefined) {
+                      return Promise.resolve();
+                    }
+                    return v > high
+                      ? Promise.resolve()
+                      : Promise.reject(new Error('높음 범위 비율보다 커야 해요.'));
+                  },
+                }),
+              ]}
+            >
+              <InputNumber min={0.05} max={0.95} step={0.05} style={{ width: 160 }} />
+            </Form.Item>
             {num(
               ['areaBufferM'],
               '길 양옆 폭',
@@ -175,7 +193,7 @@ export function SystemSettingsTab() {
               ['maxUploadMb'],
               '영상 업로드 최대 크기',
               { min: 1, max: 10_000, step: 100, suffix: 'MB' },
-              undefined,
+              '비우면 용량 제한을 두지 않아요 (1 MB = 10⁶ 바이트 · 기준 사진 20 MiB 별도).',
               false,
             )}
           </Card>

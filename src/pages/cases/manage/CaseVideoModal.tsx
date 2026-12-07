@@ -19,13 +19,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useAddCaseVideo, useCaseVideos } from '@/api/cases';
 import { isApiError } from '@/api/client';
-import { useTaskPolling } from '@/api/common';
+import { useSettings, useTaskPolling } from '@/api/common';
 import { useCameras } from '@/api/map';
 import { queryKeys } from '@/api/queryKeys';
 import type { CaseView, LatLngView } from '@/api/view';
 import { AnalysisStatusBadge } from '@/components/StatusBadge';
 import { LocationPicker } from '@/map/LocationPicker';
 import { formatDateTime } from '@/utils/format';
+import { checkUploadFileSize, formatUploadLimit } from '@/utils/uploadLimits';
 
 interface FormValues {
   file: File;
@@ -49,6 +50,7 @@ export function CaseVideoModal({
   const { message } = App.useApp();
   const qc = useQueryClient();
   const add = useAddCaseVideo(caseData.id);
+  const { data: settings } = useSettings();
   const [taskId, setTaskId] = useState<string | null>(null);
   const { data: videos = [] } = useCaseVideos(caseData.id, { enabled: open, poll: !!taskId });
   const { data: cameras = [] } = useCameras(caseData.id);
@@ -131,9 +133,21 @@ export function CaseVideoModal({
         <Form.Item
           name="file"
           label="영상 파일"
-          rules={[{ required: true, message: '영상 파일을 고르세요.' }]}
+          rules={[
+            { required: true, message: '영상 파일을 고르세요.' },
+            {
+              validator: (_, value: File | undefined) => {
+                if (!value) return Promise.resolve();
+                const err = checkUploadFileSize(value, settings?.maxUploadBytes, {
+                  label: '영상 파일',
+                });
+                return err ? Promise.reject(new Error(err)) : Promise.resolve();
+              },
+            },
+          ]}
           valuePropName="file"
           getValueFromEvent={(e: { file: File }) => e.file}
+          extra={`최대 ${formatUploadLimit(settings?.maxUploadBytes)}`}
         >
           <Upload accept="video/*" maxCount={1} beforeUpload={() => false} showUploadList={false}>
             <Button icon={<UploadOutlined />}>{file ? file.name : '파일 고르기'}</Button>

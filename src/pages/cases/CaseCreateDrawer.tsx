@@ -17,6 +17,7 @@ import { isApiError } from '@/api/client';
 import { useSettings, useUsersBrief } from '@/api/common';
 import { useCameras } from '@/api/map';
 import type { LatLngView, WalkSpeedPresetView } from '@/api/view';
+import { paths } from '@/app/paths';
 import { LocationPicker } from '@/map/LocationPicker';
 import { useAuthStore } from '@/stores/auth';
 import { walkSpeedViewLabel } from '@/utils/format';
@@ -80,7 +81,7 @@ export function CaseCreateDrawer({ open, onClose }: { open: boolean; onClose: ()
             );
           }
           close();
-          navigate(`/cases/${caseData.case_id}/tracking`);
+          navigate(paths.caseTracking(caseData.case_id));
         },
       },
     );

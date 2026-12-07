@@ -4,7 +4,9 @@ import { UploadOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useDeleteLiveVideo, useRescheduleLiveVideo, useUploadLiveVideo } from '@/api/admin';
 import { isApiError } from '@/api/client';
+import { useSettings } from '@/api/common';
 import type { CameraView, LiveVideoView } from '@/api/view';
+import { checkUploadFileSize } from '@/utils/uploadLimits';
 import { clock, livePhase } from '@/utils/liveVideo';
 import { useNow } from '@/utils/useNow';
 
@@ -35,6 +37,7 @@ function LiveStatus({ v }: { v: LiveVideoView }) {
 export function LiveVideoSection({ camera }: { camera: CameraView }) {
   const { message } = App.useApp();
   const upload = useUploadLiveVideo();
+  const { data: settings } = useSettings();
   const reschedule = useRescheduleLiveVideo();
   const remove = useDeleteLiveVideo();
   const live = camera.liveVideo;
@@ -154,6 +157,11 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
             accept="video/*,.mp4,.mov,.avi,.mkv"
             maxCount={1}
             beforeUpload={(f) => {
+              const err = checkUploadFileSize(f, settings?.maxUploadBytes, { label: '영상 파일' });
+              if (err) {
+                message.error(err);
+                return Upload.LIST_IGNORE;
+              }
               setFile(f);
               return false;
             }}

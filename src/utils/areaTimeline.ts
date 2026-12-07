@@ -12,9 +12,10 @@ export const TIMELINE_STEP_MS = 500;
 export function timelineSteps(basisIso: string, endMs: number, n = TIMELINE_STEPS): string[] {
   const start = new Date(basisIso).getTime();
   const span = Math.max(0, endMs - start);
+  const denom = Math.max(1, n - 1);
   const out: string[] = [];
   for (let i = 0; i < n; i++) {
-    const f = Math.pow(i / n, 1.7);
+    const f = Math.pow(i / denom, 1.7);
     out.push(new Date(Math.round((start + f * span) / 1000) * 1000).toISOString());
   }
   return out;

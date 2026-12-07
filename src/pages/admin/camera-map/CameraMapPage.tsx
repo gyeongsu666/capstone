@@ -36,9 +36,10 @@ import { WalkEdgePanel } from '@/pages/admin/camera-map/WalkEdgePanel';
 import { draftToPolygon, type ZoneDraft } from '@/pages/admin/camera-map/zoneDraft';
 import { PRIMARY, statusColor } from '@/theme';
 
-type LayerKey = 'camera' | 'danger' | 'edges';
+type LayerKey = 'camera' | 'trees' | 'danger' | 'edges';
 const LAYER_OPTIONS: LayerOption<LayerKey>[] = [
   { key: 'camera', label: '카메라' },
+  { key: 'trees', label: '나무' },
   { key: 'danger', label: '위험 지역' },
   { key: 'edges', label: '경로 보기' },
 ];
@@ -64,7 +65,12 @@ export function CameraMapPage() {
 
   const { data: zones = [] } = useDangerZones();
   const { data: edges = [] } = useWalkEdges();
-  const { layers, toggle } = useLayerToggle<LayerKey>({ camera: true, danger: true, edges: true });
+  const { layers, toggle } = useLayerToggle<LayerKey>({
+    camera: true,
+    trees: true,
+    danger: true,
+    edges: true,
+  });
 
   const [cameraEdit, setCameraEdit] = useState<CameraEdit>({ mode: 'none' });
   const [picking, setPicking] = useState(false);
@@ -154,8 +160,15 @@ export function CameraMapPage() {
     }
   };
 
-  // 등록·수정 중인 카메라 위치(촬영 방향 미리보기)
+  // 등록·수정 중인 카메라 위치(촬영 방향 미리보기 — ⑤ 광선 클리핑 메모이제이션)
   const previewLocation = draftLocation ?? editingCamera?.location ?? null;
+  const previewSectorPath = useMemo(
+    () =>
+      cameraEdit.mode !== 'none' && previewLocation && preview
+        ? buildClippedSectorLatLng(previewLocation, preview.directionDeg, preview.fovDeg)
+        : null,
+    [cameraEdit.mode, previewLocation, preview],
+  );
   const recalcRunning = !!recalcTask;
   const fixedCount = cameras.filter((c) => c.source === 'fixed').length;
 
@@ -203,6 +216,7 @@ export function CameraMapPage() {
             fitTo={fitTo}
             campusToolCameras={cameras}
             cursor={picking || zoneDraft || edgeDraft ? 'crosshair' : 'grab'}
+            showTrees={layers.trees}
             onClick={onMapClick}
             topLeft={<LayerToggle options={LAYER_OPTIONS} value={layers} onToggle={toggle} />}
             bottomLeft={
@@ -262,9 +276,9 @@ export function CameraMapPage() {
                 }}
               />
             )}
-            {cameraEdit.mode !== 'none' && previewLocation && preview && (
+            {previewSectorPath && (
               <Polygon
-                path={buildClippedSectorLatLng(previewLocation, preview.directionDeg, preview.fovDeg)}
+                path={previewSectorPath}
                 strokeWeight={1.5}
                 strokeColor={PRIMARY}
                 strokeOpacity={0.85}

@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { Card, Tabs } from 'antd';
 import { TableFrame } from '@/app/layout/frames';
 import { PageHeader } from '@/app/layout/PageHeader';
+import { paths } from '@/app/paths';
 import { AccountsTab } from '@/pages/admin/settings/AccountsTab';
 import { AuditTab } from '@/pages/admin/settings/AuditTab';
 import { RetentionTab } from '@/pages/admin/settings/RetentionTab';
@@ -21,7 +22,7 @@ export function SettingsPage() {
   const navigate = useNavigate();
 
   if (!SETTINGS_TABS.some((t) => t.key === tab))
-    return <Navigate to="/admin/settings/system" replace />;
+    return <Navigate to={paths.adminSettings('system')} replace />;
 
   return (
     <>
@@ -30,7 +31,7 @@ export function SettingsPage() {
         <Card>
           <Tabs
             activeKey={tab}
-            onChange={(key) => navigate(`/admin/settings/${key}`)}
+            onChange={(key) => navigate(paths.adminSettings(key))}
             destroyOnHidden
             items={SETTINGS_TABS.map((t) => ({ key: t.key, label: t.label, children: t.content }))}
           />

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { latLngToScene } from '@/map/campus3d/campusGeo';
-import type { MapPolylineProps, RouteVisualVariant } from '@/map/primitives';
+import { type MapPolylineProps, type RouteVisualVariant } from '@/map/primitives';
+import { ringKey } from '@/map/ringKey';
 
 export interface BuiltRoute {
   group: THREE.Group;
@@ -37,11 +38,11 @@ function resolveVariant(spec: MapPolylineProps): RouteVisualVariant {
 const STYLES: Record<RouteVisualVariant, VariantStyle> = {
   route: {
     elevation: 10.5,
-    radius: 2.1,
+    radius: 1.65,
     dashed: false,
     dashLen: 0,
     gapLen: 0,
-    shadowWidth: 5.8,
+    shadowWidth: 4.4,
     shadowOpacity: 0.24,
     showArrows: true,
     arrowSpacing: 46,
@@ -123,17 +124,18 @@ const STYLES: Record<RouteVisualVariant, VariantStyle> = {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** 두 3D 점 사이를 잇는 원통(파이프) 지오메트리 */
+/** 두 3D 점 사이를 잇는 원통(파이프) 지오메트리(연속 파이프는 openEnded=true로 내부 끝면 제거) */
 function cylinderBetween(
   a: THREE.Vector3,
   b: THREE.Vector3,
   radius: number,
   radialSegments: number,
+  openEnded = false,
 ): THREE.BufferGeometry | null {
   const dir = new THREE.Vector3().subVectors(b, a);
   const len = dir.length();
   if (len < 0.15) return null;
-  const geom = new THREE.CylinderGeometry(radius, radius, len, radialSegments, 1, false);
+  const geom = new THREE.CylinderGeometry(radius, radius, len, radialSegments, 1, openEnded);
   const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
   const quat = new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize());
   const mat4 = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1));
@@ -183,6 +185,44 @@ function buildGroundShadowGeom(
  * 3) 주요 지점 수직 지지 기둥 + 바닥 링 (지표면 위치 고정)
  * 4) 진행 방향 3D 화살표 콘 (이동 방향 한눈에 파악)
  */
+/** ⑤ 지오메트리 재구축이 필요한지 판별하는 키(색상·투명도만 바뀌면 재질만 갱신한다). */
+export function routeGeometryKey(spec: MapPolylineProps): string {
+  return `${ringKey(spec.path)}|${resolveVariant(spec)}|${spec.zIndex ?? 4}`;
+}
+
+/** ⑤ 경로 지오메트리가 같을 때 튜브를 다시 만들지 않고 기존 머티리얼의 색상·투명도만 갱신한다. */
+export function update3DRouteStyle(group: THREE.Group, spec: MapPolylineProps): void {
+  const variant = resolveVariant(spec);
+  const style = STYLES[variant];
+  const opacity = spec.strokeOpacity ?? 0.95;
+  const baseColor = new THREE.Color(spec.strokeColor ?? '#1677ff');
+
+  group.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const role = child.userData.role as string | undefined;
+    const mat = child.material;
+    if (role === 'shadow' && mat instanceof THREE.MeshBasicMaterial) {
+      mat.opacity = style.shadowOpacity * opacity;
+      mat.needsUpdate = true;
+    } else if (role === 'tube' && mat instanceof THREE.MeshLambertMaterial) {
+      mat.color.copy(baseColor);
+      mat.emissive.copy(baseColor);
+      mat.opacity = opacity;
+      const nextTrans = opacity < 0.99;
+      if (mat.transparent !== nextTrans) {
+        mat.transparent = nextTrans;
+        mat.needsUpdate = true;
+      }
+    } else if (role === 'pillar' && mat instanceof THREE.MeshBasicMaterial) {
+      mat.color.copy(baseColor);
+      mat.opacity = 0.42 * opacity;
+    } else if (role === 'ring' && mat instanceof THREE.MeshBasicMaterial) {
+      mat.color.copy(baseColor);
+      mat.opacity = 0.7 * opacity;
+    }
+  });
+}
+
 export function build3DRouteGroup(spec: MapPolylineProps): BuiltRoute {
   const group = new THREE.Group();
   if (!spec.path || spec.path.length < 2) return { group, scenePts: [] };
@@ -217,6 +257,7 @@ export function build3DRouteGroup(spec: MapPolylineProps): BuiltRoute {
       depthWrite: false,
     });
     const shadowMesh = new THREE.Mesh(shadowGeom, shadowMat);
+    shadowMesh.userData.role = 'shadow';
     shadowMesh.renderOrder = 8 + zIdx;
     group.add(shadowMesh);
   }
@@ -227,7 +268,7 @@ export function build3DRouteGroup(spec: MapPolylineProps): BuiltRoute {
 
   if (!style.dashed) {
     for (let i = 0; i < pts3D.length - 1; i++) {
-      const seg = cylinderBetween(pts3D[i], pts3D[i + 1], style.radius, style.tubeSegments);
+      const seg = cylinderBetween(pts3D[i], pts3D[i + 1], style.radius, style.tubeSegments, true);
       if (seg) tubeParts.push(seg);
     }
     // 꺾임점 이음새 구(각진 모서리 없이 매끄러운 3D 파이프)
@@ -278,6 +319,7 @@ export function build3DRouteGroup(spec: MapPolylineProps): BuiltRoute {
         opacity,
       });
       const tubeMesh = new THREE.Mesh(mergedTube, tubeMat);
+      tubeMesh.userData.role = 'tube';
       tubeMesh.renderOrder = 22 + zIdx;
       group.add(tubeMesh);
     }
@@ -333,6 +375,7 @@ export function build3DRouteGroup(spec: MapPolylineProps): BuiltRoute {
           depthWrite: false,
         });
         const mesh = new THREE.Mesh(mergedPillars, pillarMat);
+        mesh.userData.role = 'pillar';
         mesh.renderOrder = 18 + zIdx;
         group.add(mesh);
       }
@@ -352,6 +395,7 @@ export function build3DRouteGroup(spec: MapPolylineProps): BuiltRoute {
           depthWrite: false,
         });
         const mesh = new THREE.Mesh(mergedRings, ringMat);
+        mesh.userData.role = 'ring';
         mesh.renderOrder = 19 + zIdx;
         group.add(mesh);
       }
@@ -373,7 +417,10 @@ export function build3DRouteGroup(spec: MapPolylineProps): BuiltRoute {
       const a = pts3D[i];
       const b = pts3D[i + 1];
       const segLen = a.distanceTo(b);
-      if (segLen < 0.8) continue;
+      if (segLen < 0.8) {
+        walked += segLen;
+        continue;
+      }
       const dir = new THREE.Vector3().subVectors(b, a).normalize();
       const quat = new THREE.Quaternion().setFromUnitVectors(UP, dir);
 

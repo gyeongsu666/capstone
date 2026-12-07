@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { request } from '@/api/client';
 import { PAGE_LIMIT } from '@/api/convert';
+import { POLL_FAST_MS, STALE_STATIC_MS } from '@/api/polling';
 import { queryKeys } from '@/api/queryKeys';
 import type { S, ServerSystemSettings } from '@/api/server';
 import {
@@ -29,7 +30,7 @@ export function useSettings() {
     queryKey: queryKeys.settings,
     queryFn: getSettings,
     select: fromServerSettings,
-    staleTime: 5 * 60_000,
+    staleTime: STALE_STATIC_MS,
   });
 }
 
@@ -58,7 +59,7 @@ export function useTaskPolling(
     select: fromServerTask,
     refetchInterval: (q) => {
       const s = q.state.data?.status;
-      return s === 'done' || s === 'failed' ? false : 2500;
+      return s === 'done' || s === 'failed' ? false : POLL_FAST_MS;
     },
   });
 

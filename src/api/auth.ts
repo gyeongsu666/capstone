@@ -48,13 +48,17 @@ function endSession() {
 
 /**
  * 앱을 열 때 한 번: 세션 쿠키가 살아 있으면 로그인 상태로 시작한다.
- * 401이면 로그인 안 함, 그 밖의 실패(서버 꺼짐 등)도 로그인 화면에서 다시 시도하게 한다.
+ * 401이면 로그인 화면으로, 네트워크/5xx 오류면 세션을 버리지 않고 재시도 화면을 띄운다.
  */
 export async function bootstrapSession() {
   try {
     const me = await getMe();
     useAuthStore.getState().setSession(fromServerUser(me.user), me.csrf_token);
   } catch (e) {
+    if (e instanceof ApiError && (e.code === 'NETWORK_ERROR' || e.status >= 500)) {
+      useAuthStore.getState().setBootstrapError();
+      return;
+    }
     const expired = e instanceof ApiError && e.code === 'SESSION_EXPIRED';
     useAuthStore.getState().clearSession(expired ? 'expired' : null);
   }
@@ -80,10 +84,16 @@ export function useChangePassword() {
   });
 }
 
-/** 로그인 뒤 화면을 열 때 내 정보를 다시 받아 역할 변경 등을 반영. 401이면 client가 세션을 지운다. */
+/** 로그인 뒤 화면을 열거나 창에 다시 포커스될 때 내 정보를 받아 역할 변경·CSRF 토큰을 반영. */
 export function useMeSync() {
   const authenticated = useAuthStore((s) => s.status === 'authenticated');
-  const { data } = useQuery({ queryKey: queryKeys.me, queryFn: getMe, enabled: authenticated });
+  const { data } = useQuery({
+    queryKey: queryKeys.me,
+    queryFn: getMe,
+    enabled: authenticated,
+    refetchOnWindowFocus: true,
+    staleTime: 60_000,
+  });
   useEffect(() => {
     if (data) useAuthStore.getState().setSession(fromServerUser(data.user), data.csrf_token);
   }, [data]);

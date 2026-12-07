@@ -1,5 +1,7 @@
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Result } from 'antd';
+import { bootstrapSession } from '@/api/auth';
+import { paths } from '@/app/paths';
 import { useAuthStore } from '@/stores/auth';
 
 /** 로그인 안 했거나 첫 로그인 비밀번호 변경 전이면 로그인 화면으로 */
@@ -8,8 +10,27 @@ export function RequireAuth() {
   const status = useAuthStore((s) => s.status);
   const user = useAuthStore((s) => s.user);
 
+  if (status === 'error') {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <Result
+          status="warning"
+          title="서버에 연결할 수 없어요"
+          subTitle="네트워크나 서버 상태를 확인한 뒤 다시 시도해 주세요."
+          extra={
+            <Button type="primary" onClick={() => void bootstrapSession()}>
+              다시 시도
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
   if (status !== 'authenticated' || !user || user.mustChangePassword) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return (
+      <Navigate to={paths.login} replace state={{ from: location.pathname + location.search }} />
+    );
   }
   return <Outlet />;
 }

@@ -7,11 +7,14 @@ import type { LatLngView, PolygonView } from '@/api/view/types';
 // 서버 ID는 정수(일부는 10진수 문자열). 화면은 모두 문자열로 쓰고, 서버로 보낼 때만 숫자로 바꾼다.
 
 export const idView = (id: number | string) => String(id);
-export const idServer = (id: string): number => {
+export const idServer = (
+  id: string,
+  notFoundMessage = '대상을 찾을 수 없거나 접근 권한이 없습니다.',
+): number => {
   const n = Number(id);
   // 주소창의 옛 ID(예: case-031) 등: 없는 자원으로 본다
   if (!Number.isInteger(n) || n < 1)
-    throw new ApiError(404, 'RESOURCE_NOT_FOUND', '사건을 찾을 수 없거나 접근 권한이 없습니다.');
+    throw new ApiError(404, 'RESOURCE_NOT_FOUND', notFoundMessage);
   return n;
 };
 export const idViewOrNull = (id: number | string | null | undefined) =>
@@ -82,8 +85,9 @@ export const cursorPageView = <A, B>(p: CursorPage<A>, map: (a: A) => B): Cursor
   hasMore: p.has_more,
 });
 
-/** 서버 목록 상한(limit 최대 100) */
+/** 서버 목록 상한(limit 최대 100) 및 기본 페이지 크기(30) */
 export const PAGE_LIMIT = 100;
+export const DEFAULT_LIST_LIMIT = 30;
 
 /**
  * 끝까지 받아 한 배열로(지도 카메라·위험 지역처럼 화면이 전부 그려야 하는 목록).

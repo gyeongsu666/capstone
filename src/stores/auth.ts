@@ -4,8 +4,8 @@ import type { UserView } from '@/api/view/types';
 /** 로그인 화면에 보여줄 로그아웃 사유 */
 export type LogoutReason = 'expired' | 'manual' | null;
 
-/** unknown: 앱을 열고 /auth/me 응답을 기다리는 중 */
-export type AuthStatus = 'unknown' | 'authenticated' | 'anonymous';
+/** unknown: 앱을 열고 /auth/me 응답을 기다리는 중, error: 네트워크·서버 오류로 세션 확인 실패 */
+export type AuthStatus = 'unknown' | 'authenticated' | 'anonymous' | 'error';
 
 interface AuthState {
   status: AuthStatus;
@@ -14,7 +14,9 @@ interface AuthState {
   csrfToken: string | null;
   logoutReason: LogoutReason;
   setSession: (user: UserView, csrfToken: string) => void;
+  setCsrfToken: (csrfToken: string) => void;
   setUser: (user: UserView) => void;
+  setBootstrapError: () => void;
   clearSession: (reason?: LogoutReason) => void;
 }
 
@@ -29,7 +31,9 @@ export const useAuthStore = create<AuthState>()((set) => ({
   logoutReason: null,
   setSession: (user, csrfToken) =>
     set({ status: 'authenticated', user, csrfToken, logoutReason: null }),
+  setCsrfToken: (csrfToken) => set({ csrfToken }),
   setUser: (user) => set({ user }),
+  setBootstrapError: () => set({ status: 'error' }),
   clearSession: (reason = 'manual') =>
     set({ status: 'anonymous', user: null, csrfToken: null, logoutReason: reason }),
 }));

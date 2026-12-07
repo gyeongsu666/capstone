@@ -20,6 +20,7 @@ import { useRoute, useSceneDetail } from '@/api/tracking';
 import type { AlertView, AreaLevelView, WatchCameraStatusView, WatchStatusView } from '@/api/view';
 import { MapFrame } from '@/app/layout/frames';
 import { PageHeader } from '@/app/layout/PageHeader';
+import { paths } from '@/app/paths';
 import { EmptyState } from '@/components/EmptyState';
 import { LiveAlertCard } from '@/components/LiveAlertCard';
 import { SceneThumbnail } from '@/components/SceneThumbnail';
@@ -60,12 +61,13 @@ const WATCH_STATUS: Record<WatchStatusView, { text: string; badge: BadgeProps['s
 /** 장애로 보지 않는 카메라 상태(waiting·ended는 시연용 실시간 영상의 시작 전·끝) */
 const CAMERA_OK = new Set<WatchCameraStatusView>(['watching', 'starting', 'waiting', 'ended']);
 
-type LayerKey = 'area' | 'danger' | 'route' | 'camera';
+type LayerKey = 'area' | 'danger' | 'route' | 'camera' | 'trees';
 const OPTIONS: LayerOption<LayerKey>[] = [
   { key: 'area', label: '현재 위치 범위' },
   { key: 'danger', label: '위험 지역' },
   { key: 'route', label: '동선' },
   { key: 'camera', label: '카메라' },
+  { key: 'trees', label: '나무' },
 ];
 
 /** 재생 중인 장면: 동선 장면(트랙렛) 또는 출현 알림 장면 */
@@ -98,7 +100,7 @@ export function SearchAreaPage() {
   const stepIdx = tl ? rawStepIdx : null;
   const areaPlaying = !!tl && rawPlaying;
   const steps = useMemo(() => (tl ? timelineSteps(tl.basis, tl.endMs) : []), [tl]);
-  const pastAreas = useSearchAreasAt(caseId, steps, !!tl);
+  const pastAreas = useSearchAreasAt(caseId, steps, !!tl, stepIdx);
   const loadedSteps = pastAreas.filter((q) => q.data).length;
   const startTimeline = () => {
     if (!tl && liveArea)
@@ -157,6 +159,7 @@ export function SearchAreaPage() {
     danger: true,
     route: true,
     camera: true,
+    trees: true,
   });
   const [playing, setPlaying] = useState<Playing>(null);
   const { data: trackletDetail } = useSceneDetail(playing?.kind === 'tracklet' ? playing.id : null);
@@ -259,7 +262,7 @@ export function SearchAreaPage() {
             icon={<NodeIndexOutlined />}
             message={unavailable}
             actionLabel="동선 추적으로"
-            onAction={() => navigate(`/cases/${caseId}/tracking`)}
+            onAction={() => navigate(paths.caseTracking(caseId))}
           />
         </div>
       </>
@@ -275,6 +278,8 @@ export function SearchAreaPage() {
         map={
           <KakaoMap
             fitTo={fitTo}
+            campusToolCameras={cameras}
+            showTrees={layers.trees}
             topLeft={<LayerToggle options={OPTIONS} value={layers} onToggle={toggle} />}
             belowTopLeft={
               liveArea && (
@@ -345,7 +350,19 @@ export function SearchAreaPage() {
             ))}
 
             <Card size="small" title="마지막 목격">
-              {areaLoading || !area ? (
+              {areaError && !area ? (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="현재 위치 범위를 불러오지 못했어요."
+                  description={isApiError(areaError) ? areaError.detail : '잠시 후 다시 시도해 주세요.'}
+                  action={
+                    <Button size="small" onClick={() => void refetchArea()}>
+                      다시 시도
+                    </Button>
+                  }
+                />
+              ) : areaLoading || !area ? (
                 <Spin />
               ) : (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>

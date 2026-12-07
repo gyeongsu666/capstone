@@ -30,6 +30,7 @@ import {
   type VerdictView,
 } from '@/api/view';
 import { PageHeader } from '@/app/layout/PageHeader';
+import { paths } from '@/app/paths';
 import { ConfirmArea } from '@/components/ConfirmArea';
 import { DecisionLog } from '@/components/DecisionLog';
 import { EmptyState } from '@/components/EmptyState';
@@ -43,6 +44,7 @@ import { TrackingMap } from '@/pages/route-tracking/TrackingMap';
 import { useTrackingStore, type TrackingMode } from '@/stores/tracking';
 import { useUndoToastStore } from '@/stores/undoToast';
 import { PANEL_WIDTH } from '@/theme';
+import { checkUploadFileSize, MAX_QUERY_PHOTO_BYTES } from '@/utils/uploadLimits';
 import { formatElapsedSince, formatTime } from '@/utils/format';
 import { useNow } from '@/utils/useNow';
 
@@ -100,8 +102,13 @@ export function RouteTrackingPage() {
   const searchDirection = useTrackingStore((s) => s.searchDirection);
   const { data: search } = useSearchRun(caseId, searchId);
   const searchDone = search?.status === 'done';
-  const { data: queue, isLoading: queueLoading } = useQueue(caseId, searchId, searchDone);
-  const { data: route } = useRoute(caseId);
+  const {
+    data: queue,
+    isLoading: queueLoading,
+    error: queueError,
+    refetch: refetchQueue,
+  } = useQueue(caseId, searchId, searchDone);
+  const { data: route, error: routeError, refetch: refetchRoute } = useRoute(caseId);
   // 결정 기록에는 장면 정보가 없어서 화면이 아는 장면(동선·대기열)으로 채운다
   const knownScenes = useMemo(
     () => [
@@ -110,7 +117,12 @@ export function RouteTrackingPage() {
     ],
     [route, queue],
   );
-  const { data: decisions, isLoading: decisionsLoading } = useDecisions(caseId, knownScenes);
+  const {
+    data: decisions,
+    isLoading: decisionsLoading,
+    error: decisionsError,
+    refetch: refetchDecisions,
+  } = useDecisions(caseId, knownScenes);
   const decide = useDecide(caseId, searchId);
   const revert = useRevert(caseId);
   const runSearch = useRunSearch(caseId);
@@ -124,6 +136,46 @@ export function RouteTrackingPage() {
   }, [queue]);
   const anchorLabelRef = useRef<string | null>(null);
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
+  const announceSearchId = useTrackingStore((s) => s.announceSearchId[caseId] ?? null);
+  const setAnnounceSearchId = useTrackingStore((s) => s.setAnnounceSearchId);
+
+  // A1: 백엔드가 동기(status=done, task_id=null)로 검색을 완료할 때도 새 후보 안내(newIds·토스트)를 표시한다
+  useEffect(() => {
+    if (!announceSearchId || announceSearchId !== searchId || !searchDone) return;
+    setAnnounceSearchId(caseId, null);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const before = new Set((queueRef.current?.items ?? []).map((c) => c.id));
+        const raw = await qc.fetchQuery({
+          queryKey: queryKeys.tracking.queue(caseId, announceSearchId),
+          queryFn: () => getCandidates(caseId, announceSearchId),
+        });
+        if (cancelled) return;
+        const after = toQueue(raw.search, raw.items).items;
+        const newIds = after.filter((c) => !before.has(c.id)).map((c) => c.id);
+        setSearchResult({
+          caseId,
+          at: new Date().toISOString(),
+          total: after.length,
+          newIds,
+          cameraCount: null,
+          anchorLabel:
+            useTrackingStore.getState().searchDirection[announceSearchId] === 'all'
+              ? ALL_TIMES_LABEL
+              : anchorLabelRef.current,
+        });
+        message.success(
+          `검색이 끝났어요. 후보 ${after.length}개${newIds.length ? ` · 새 후보 ${newIds.length}개` : ' · 새 후보 없음'}`,
+        );
+      } catch {
+        // 대기열 조회 오류는 아래 queueError 배너에서 안내한다
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [announceSearchId, caseId, message, qc, searchDone, searchId, setAnnounceSearchId]);
 
   const searchRunning = search?.status === 'pending' || search?.status === 'running';
   const searchTask = useSearchTask(
@@ -434,7 +486,7 @@ export function RouteTrackingPage() {
           icon={<AimOutlined />}
           message="더 이상 후보가 없어요. 현재 위치 수색으로 넘어가세요"
           actionLabel="현재 위치 수색"
-          onAction={() => navigate(`/cases/${caseId}/search-area`)}
+          onAction={() => navigate(paths.caseSearchArea(caseId))}
         />
       </Center>
     );
@@ -457,7 +509,21 @@ export function RouteTrackingPage() {
       style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
       styles={{ body: { padding: 0, overflowY: 'auto', flex: 1 } }}
     >
-      {queue && query && items.length > 0 ? (
+      {queueError ? (
+        <div style={{ padding: 12 }}>
+          <Alert
+            type="error"
+            showIcon
+            message="후보 대기열을 불러오지 못했어요."
+            description={isApiError(queueError) ? queueError.detail : undefined}
+            action={
+              <Button size="small" onClick={() => void refetchQueue()}>
+                다시 시도
+              </Button>
+            }
+          />
+        </div>
+      ) : queue && query && items.length > 0 ? (
         <CandidateQueue
           newIds={result?.newIds}
           queue={queue}
@@ -493,7 +559,7 @@ export function RouteTrackingPage() {
             {route && route.scenes.length > 0 && (
               <Button
                 icon={<AimOutlined />}
-                onClick={() => navigate(`/cases/${caseId}/search-area`)}
+                onClick={() => navigate(paths.caseSearchArea(caseId))}
               >
                 현재 위치 수색
               </Button>
@@ -532,11 +598,19 @@ export function RouteTrackingPage() {
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
-          if (file)
-            upload.mutate(file, {
-              onError: (err) =>
-                message.error(isApiError(err) ? err.detail : '사진을 올리지 못했어요.'),
-            });
+          if (!file) return;
+          const sizeErr = checkUploadFileSize(file, MAX_QUERY_PHOTO_BYTES, {
+            label: '기준 사진',
+            binary: true,
+          });
+          if (sizeErr) {
+            message.error(sizeErr);
+            return;
+          }
+          upload.mutate(file, {
+            onError: (err) =>
+              message.error(isApiError(err) ? err.detail : '사진을 올리지 못했어요.'),
+          });
         }}
       />
 
@@ -549,6 +623,30 @@ export function RouteTrackingPage() {
           padding: '12px 16px 0',
         }}
       >
+        {(() => {
+          const panelError = routeError ?? decisionsError;
+          if (!panelError) return null;
+          return (
+            <Alert
+              type="error"
+              showIcon
+              style={{ marginBottom: 8 }}
+              message="동선 또는 결정 기록을 불러오지 못했어요."
+              description={isApiError(panelError) ? panelError.detail : undefined}
+              action={
+                <Button
+                  size="small"
+                  onClick={() => {
+                    if (routeError) void refetchRoute();
+                    if (decisionsError) void refetchDecisions();
+                  }}
+                >
+                  다시 시도
+                </Button>
+              }
+            />
+          );
+        })()}
         {stale && !searching && !readOnly && (
           <Alert
             type="warning"

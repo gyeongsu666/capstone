@@ -3,7 +3,11 @@ import type { LatLngView } from '@/api/view';
 import { offset } from '@/map/geo';
 import { campusFootprints } from '@/map/campus3d/campus-assignments';
 import { latLngToScene, sceneToLatLng } from '@/map/campus3d/campusGeo';
-import { BUILDING_BY_ID } from '@/map/campus3d/campusStaticCache';
+import {
+  BUILDING_BY_ID,
+  computeBuildingHeight,
+  PASSAGE_LAYER,
+} from '@/map/campus3d/campusStaticCache';
 
 /** 캠퍼스 건물 크기에 맞춘 기본 CCTV 시야 반경(m) */
 export const CAMPUS_FOV_RADIUS_M = 45;
@@ -22,15 +26,11 @@ let cachedColliders: BuildingCollider[] | null = null;
 function getBuildingColliders(): BuildingCollider[] {
   if (cachedColliders) return cachedColliders;
   cachedColliders = campusFootprints
-    .filter((f) => f.points.length >= 3)
+    // ⑧ 연결통로·캐노피(B0014116)는 하부가 개방되어 있어 시야각 클리핑·마커 가림 판정에서 통과 허용
+    .filter((f) => f.points.length >= 3 && (Boolean(f.buildingId) || f.layer !== PASSAGE_LAYER))
     .map((foot) => {
       const b = foot.buildingId ? BUILDING_BY_ID.get(foot.buildingId) : undefined;
-      const isCampus = Boolean(b) || foot.campus;
-      const height = b
-        ? Math.max(4, b.h)
-        : isCampus
-          ? Math.max(6, Math.min(14, Math.sqrt(foot.area) * 0.32))
-          : Math.max(5.5, Math.min(10.5, Math.sqrt(foot.area) * 0.38));
+      const height = computeBuildingHeight(foot, b);
       let minX = Infinity;
       let maxX = -Infinity;
       let minZ = Infinity;

@@ -21,6 +21,8 @@ interface TrackingState {
   embedTask: Record<string, string | null>;
   /** 이 화면에서 시작한 검색의 방향(search_id별). 검색 결과 안내 문구에 쓴다 */
   searchDirection: Record<string, 'forward' | 'backward' | 'all'>;
+  /** 동기 검색 완료 후 새 후보 안내(newIds·토스트)를 한 번 띄울 search_id (A1) */
+  announceSearchId: Record<string, string | null>;
   setMode: (mode: TrackingMode) => void;
   select: (candidateId: string | null) => void;
   setFocused: (c: CandidateView | null) => void;
@@ -28,6 +30,7 @@ interface TrackingState {
   setSearchId: (caseId: string, searchId: string | null) => void;
   setEmbedTask: (caseId: string, taskId: string | null) => void;
   setSearchDirection: (searchId: string, direction: 'forward' | 'backward' | 'all') => void;
+  setAnnounceSearchId: (caseId: string, searchId: string | null) => void;
 }
 
 /** 동선 추적 화면 상태 */
@@ -39,6 +42,7 @@ export const useTrackingStore = create<TrackingState>((set) => ({
   searchId: {},
   embedTask: {},
   searchDirection: {},
+  announceSearchId: {},
   setMode: (mode) => set({ mode }),
   select: (selectedCandidateId) => set({ selectedCandidateId }),
   setFocused: (focused) => set({ focused }),
@@ -49,4 +53,6 @@ export const useTrackingStore = create<TrackingState>((set) => ({
     set((s) => ({ embedTask: { ...s.embedTask, [caseId]: taskId } })),
   setSearchDirection: (searchId, direction) =>
     set((s) => ({ searchDirection: { ...s.searchDirection, [searchId]: direction } })),
+  setAnnounceSearchId: (caseId, searchId) =>
+    set((s) => ({ announceSearchId: { ...s.announceSearchId, [caseId]: searchId } })),
 }));

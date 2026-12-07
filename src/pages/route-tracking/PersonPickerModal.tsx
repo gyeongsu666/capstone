@@ -55,7 +55,11 @@ export function PersonPickerModal({
 }: PersonPickerModalProps) {
   const { message } = App.useApp();
   const isAdmin = useIsAdmin();
-  const { items: videos, loading: videosLoading } = usePickableVideos(caseId, sceneIds, {
+  const {
+    items: videos,
+    loading: videosLoading,
+    hasMoreGlobal,
+  } = usePickableVideos(caseId, sceneIds, {
     enabled: open,
     isAdmin,
   });
@@ -280,7 +284,7 @@ export function PersonPickerModal({
           message="기준 대상을 바꾸면 지금 검색 결과는 낡고, 고른 사람으로 다시 검색해요."
         />
       )}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: hasMoreGlobal ? 6 : 12 }}>
         <Select
           style={{ flex: 1 }}
           placeholder={videosLoading ? '영상을 불러오는 중' : '영상을 고르세요'}
@@ -294,6 +298,11 @@ export function PersonPickerModal({
           인물 박스 <Switch size="small" checked={showBoxes} onChange={setShowBoxes} />
         </span>
       </div>
+      {hasMoreGlobal && (
+        <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginBottom: 12 }}>
+          전역 녹화 영상은 최근 100건까지 표시됩니다.
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
         <div style={{ flex: 1, minWidth: 0 }}>

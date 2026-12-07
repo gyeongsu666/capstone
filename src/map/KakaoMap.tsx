@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Map, useKakaoLoader, ZoomControl } from 'react-kakao-maps-sdk';
 import { Button, Segmented, Spin } from 'antd';
 import { EnvironmentOutlined, WarningOutlined } from '@ant-design/icons';
 import type { CameraView, LatLngView } from '@/api/view';
-import { Campus3DMap } from '@/map/campus3d/Campus3DMap';
 import { getWebGLSupport, isForce3D, setForce3D } from '@/map/campus3d/webglSupport';
+
+const Campus3DMap = lazy(() =>
+  import('@/map/campus3d/Campus3DMap').then((m) => ({ default: m.Campus3DMap })),
+);
 
 const KAKAO_KEY = import.meta.env.VITE_KAKAO_MAP_KEY;
 
@@ -45,6 +48,8 @@ interface KakaoMapProps {
   onClick?: (pos: LatLngView) => void;
   /** 지도 커서 모양(위치 찍기·그리기 모드에서는 'crosshair') */
   cursor?: 'grab' | 'crosshair';
+  /** 3D 캠퍼스 지도 나무 표시 여부(기본 true) */
+  showTrees?: boolean;
   style?: CSSProperties;
 }
 
@@ -131,16 +136,25 @@ export function KakaoMap(props: KakaoMapProps) {
           }
         />
       ) : isCampus ? (
-        <Campus3DMap
-          center={props.center}
-          fitTo={props.fitTo}
-          topView={mode === 'campus2d'}
-          campusToolCameras={props.campusToolCameras}
-          cursor={props.cursor}
-          onClick={props.onClick}
+        <Suspense
+          fallback={
+            <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: '#e6ece1' }}>
+              <Spin aria-label="3D 캠퍼스 지도를 불러오는 중" />
+            </div>
+          }
         >
-          {props.children}
-        </Campus3DMap>
+          <Campus3DMap
+            center={props.center}
+            fitTo={props.fitTo}
+            topView={mode === 'campus2d'}
+            showTrees={props.showTrees}
+            campusToolCameras={props.campusToolCameras}
+            cursor={props.cursor}
+            onClick={props.onClick}
+          >
+            {props.children}
+          </Campus3DMap>
+        </Suspense>
       ) : KAKAO_KEY ? (
         <LoadedKakaoMap {...props} mapType={kakaoType} />
       ) : (
@@ -235,8 +249,20 @@ function LoadedKakaoMap({
 }: KakaoMapProps & { mapType: BaseMapType }) {
   const [loading, error] = useKakaoLoader({ appkey: KAKAO_KEY });
   const [map, setMap] = useState<kakao.maps.Map | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const fitKey = fitTo?.map((p) => `${p.lat},${p.lng}`).join('|') ?? '';
   const fittedKey = useRef<string | null>(null);
+
+  // ⑨ 사이드바 접기·펼치기 등 컨테이너 크기 변경 시 카카오 지도를 다시 배치한다
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!map || !el) return;
+    const ro = new ResizeObserver(() => {
+      map.relayout();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [map]);
 
   // 처음 한 번(또는 맞출 점들이 바뀌면) 모든 점이 보이게
   useEffect(() => {
@@ -264,16 +290,18 @@ function LoadedKakaoMap({
   }
 
   return (
-    <Map
-      center={center}
-      level={level}
-      mapTypeId={mapType}
-      onCreate={setMap}
-      onClick={(_, e) => onClick?.({ lat: e.latLng.getLat(), lng: e.latLng.getLng() })}
-      style={{ position: 'absolute', inset: 0 }}
-    >
-      <ZoomControl position="RIGHT" />
-      {children}
-    </Map>
+    <div ref={containerRef} style={{ position: 'absolute', inset: 0 }}>
+      <Map
+        center={center}
+        level={level}
+        mapTypeId={mapType}
+        onCreate={setMap}
+        onClick={(_, e) => onClick?.({ lat: e.latLng.getLat(), lng: e.latLng.getLng() })}
+        style={{ width: '100%', height: '100%' }}
+      >
+        <ZoomControl position="RIGHT" />
+        {children}
+      </Map>
+    </div>
   );
 }

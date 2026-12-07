@@ -1,5 +1,5 @@
 # LEFT 프론트 배포 이미지: React 빌드 → nginx가 화면을 주고 /api는 백엔드(api 서비스)로 넘긴다.
-# 백엔드 저장소 compose.yaml의 web 서비스가 이 파일로 빌드한다(scripts/left.sh deploy).
+# compose.override.yaml의 frontend 서비스가 이 파일로 빌드한다.
 FROM node:22-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./

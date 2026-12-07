@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { isApiError, request } from '@/api/client';
 import { fetchAll, idServer, PAGE_LIMIT, pointServer } from '@/api/convert';
+import { POLL_FAST_MS, POLL_SHARED_MS } from '@/api/polling';
 import { queryKeys } from '@/api/queryKeys';
 import type {
   S,
@@ -101,7 +102,7 @@ export function useCaseView(caseId: string | undefined, options: { poll?: boolea
     enabled: !!caseId,
     select: fromServerCase,
     // 동선 추적에서는 공동 담당자의 판단으로 바뀐 확정·대기 수를 반영
-    refetchInterval: options.poll ? 5000 : false,
+    refetchInterval: options.poll ? POLL_SHARED_MS : false,
   });
 }
 
@@ -253,7 +254,7 @@ export function useCaseVideos(caseId: string, options: { enabled?: boolean; poll
     queryFn: () => getCaseVideos(caseId),
     select: (p) => p.items.map(fromServerVideo),
     enabled: options.enabled ?? true,
-    refetchInterval: options.poll ? 2500 : false,
+    refetchInterval: options.poll ? POLL_FAST_MS : false,
   });
 }
 

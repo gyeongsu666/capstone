@@ -3,6 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { getCase } from '@/api/cases';
 import { isApiError, request } from '@/api/client';
 import { idServer, idView, PAGE_LIMIT } from '@/api/convert';
+import { AREA_REFRESH_MS, POLL_FAST_MS, POLL_SHARED_MS, POLL_SLOW_MS, STALE_STATIC_MS } from '@/api/polling';
 import { queryKeys } from '@/api/queryKeys';
 import type { S, ServerCase, ServerPendingCount } from '@/api/server';
 import {
@@ -12,14 +13,7 @@ import {
   fromServerWatch,
 } from '@/api/view';
 
-/** 출현 알림·미처리 수 폴링 간격(요청서 5장) */
-const ALERT_POLL_MS = 2500;
-/** 감시 상태 폴링 간격 */
-const WATCH_POLL_MS = 5000;
-/** 현재 위치 범위: 화면을 열 때와 이 간격마다 지금 시각 기준으로 다시 받는다(서버가 조회할 때 계산) */
-const AREA_REFRESH_MS = 3 * 60_000;
-
-const cid = (caseId: string) => idServer(caseId);
+const cid = (caseId: string) => idServer(caseId, '사건을 찾을 수 없거나 접근 권한이 없습니다.');
 
 // ---------- 엔드포인트 ----------
 
@@ -73,15 +67,32 @@ export function useSearchArea(caseId: string, live = true) {
 
 /**
  * 과거 시점(as_of)들의 범위(재생 막대). 시점은 바뀌지 않으므로 한 번 받은 것은 다시 요청하지 않는다.
- * enabled=false면 아무것도 받지 않는다(재생을 처음 누를 때 켠다).
+ * B: enabled가 켜져도 한 번에 12개를 쏟아붓지 않고 최대 3개씩 순차 배치(및 사용자가 고른 시점 우선)로 요청한다.
  */
-export function useSearchAreasAt(caseId: string, asOfs: string[], enabled: boolean) {
+const TIMELINE_BATCH_SIZE = 3;
+
+export function useSearchAreasAt(
+  caseId: string,
+  asOfs: string[],
+  enabled: boolean,
+  priorityIndex: number | null = null,
+) {
+  const qc = useQueryClient();
+  let prefixLoaded = 0;
+  for (const asOf of asOfs) {
+    if (qc.getQueryData([...queryKeys.search.area(caseId), asOf])) {
+      prefixLoaded += 1;
+    } else {
+      break;
+    }
+  }
+  const activeLimit = prefixLoaded + TIMELINE_BATCH_SIZE;
   return useQueries({
-    queries: asOfs.map((asOf) => ({
+    queries: asOfs.map((asOf, idx) => ({
       queryKey: [...queryKeys.search.area(caseId), asOf] as const,
       queryFn: () => getSearchArea(caseId, asOf),
       select: fromServerSearchArea,
-      enabled,
+      enabled: enabled && (idx < activeLimit || idx === priorityIndex),
       staleTime: Infinity,
       gcTime: 30 * 60_000,
       retry: 1,
@@ -94,7 +105,7 @@ export function useWatch(caseId: string) {
     queryKey: queryKeys.search.watch(caseId),
     queryFn: () => getWatch(caseId),
     select: fromServerWatch,
-    refetchInterval: WATCH_POLL_MS,
+    refetchInterval: POLL_SHARED_MS,
   });
 }
 
@@ -125,18 +136,27 @@ export function useAlerts(caseId: string) {
   return useQuery({
     queryKey: queryKeys.search.alerts(caseId),
     queryFn: () => getAlerts(caseId, 'pending'),
+    enabled: !!caseId,
     select: (p) => p.items.map(fromServerAlert),
-    refetchInterval: ALERT_POLL_MS,
+    refetchInterval: POLL_FAST_MS,
   });
 }
 
-/** 지난 출현 알림(확인·거절된 것). 최근 한 페이지만 */
+/** 지난 출현 알림(확인·거절된 것). 서버에서 status로 직접 걸러 대기 알림에 밀리지 않게 한다(C). */
 export function usePastAlerts(caseId: string) {
   return useQuery({
     queryKey: queryKeys.search.pastAlerts(caseId),
-    queryFn: () => getAlerts(caseId),
-    select: (p) => p.items.filter((a) => a.status !== 'pending').map(fromServerAlert),
-    refetchInterval: 10_000,
+    queryFn: async () => {
+      const [confirmed, rejected] = await Promise.all([
+        getAlerts(caseId, 'confirmed'),
+        getAlerts(caseId, 'rejected'),
+      ]);
+      return [...confirmed.items, ...rejected.items].sort((a, b) =>
+        b.detected_at.localeCompare(a.detected_at),
+      );
+    },
+    select: (items) => items.map(fromServerAlert),
+    refetchInterval: POLL_SLOW_MS,
   });
 }
 
@@ -150,7 +170,7 @@ export function usePendingCount(enabled = true) {
       count: r.count,
       byCase: r.by_case.map((x) => ({ caseId: idView(x.case_id), count: x.count })),
     }),
-    refetchInterval: ALERT_POLL_MS,
+    refetchInterval: POLL_FAST_MS,
   });
 }
 
@@ -168,7 +188,8 @@ export function useDecideAlert(caseId: string) {
       qc.invalidateQueries({ queryKey: queryKeys.search.alerts(caseId) });
       qc.invalidateQueries({ queryKey: queryKeys.search.pastAlerts(caseId) });
       qc.invalidateQueries({ queryKey: queryKeys.search.pending });
-      qc.invalidateQueries({ queryKey: queryKeys.search.area(caseId) });
+      // B: 과거 재생 시점 쿼리(12개)는 유지하고 '지금' 범위만 무효화
+      qc.invalidateQueries({ queryKey: queryKeys.search.area(caseId), exact: true });
       qc.invalidateQueries({ queryKey: ['tracking', caseId] });
       qc.invalidateQueries({ queryKey: queryKeys.cases.all });
     },
@@ -182,6 +203,6 @@ export function useCaseSceneDetail(caseId: string, sceneId: string | null) {
     queryFn: () => getCaseScene(caseId, sceneId!),
     enabled: !!sceneId,
     select: fromServerCaseScene,
-    staleTime: 5 * 60_000,
+    staleTime: STALE_STATIC_MS,
   });
 }

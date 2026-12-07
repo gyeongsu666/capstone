@@ -13,9 +13,10 @@ import {
 } from '@/map';
 import { findCamera, toRouteMap } from '@/pages/route-tracking/routeMap';
 
-type LayerKey = 'camera' | 'route' | 'danger';
+type LayerKey = 'camera' | 'trees' | 'route' | 'danger';
 const OPTIONS: LayerOption<LayerKey>[] = [
   { key: 'camera', label: '카메라' },
+  { key: 'trees', label: '나무' },
   { key: 'route', label: '동선' },
   { key: 'danger', label: '위험 지역' },
 ];
@@ -41,7 +42,12 @@ export function TrackingMap({
 }: TrackingMapProps) {
   const { data: cameras = [] } = useCameras(caseId);
   const { data: zones = [] } = useDangerZones();
-  const { layers, toggle } = useLayerToggle<LayerKey>({ camera: true, route: true, danger: true });
+  const { layers, toggle } = useLayerToggle<LayerKey>({
+    camera: true,
+    trees: true,
+    route: true,
+    danger: true,
+  });
   const routeMap = useMemo(() => toRouteMap(route, cameras, pending), [route, cameras, pending]);
   // 카메라 레이어는 지도 노드 id로 표시한다
   const activeNodeId = findCamera(cameras, activeCameraId)?.id ?? null;
@@ -59,6 +65,8 @@ export function TrackingMap({
     <KakaoMap
       fitTo={fitTo}
       level={mini ? 4 : 5}
+      showTrees={mini ? true : layers.trees}
+      campusToolCameras={mini ? undefined : cameras}
       topLeft={
         mini ? undefined : <LayerToggle options={OPTIONS} value={layers} onToggle={toggle} />
       }

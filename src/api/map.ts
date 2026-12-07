@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchAll } from '@/api/convert';
 import { queryKeys } from '@/api/queryKeys';
 import type { S } from '@/api/server';
@@ -50,12 +50,20 @@ export function useDangerZones() {
   });
 }
 
-/** 도보 구간(관리자). 경로선이 없는 구간은 카메라 위치로 곧게 그린다. */
+/** 도보 구간(관리자). 경로선이 없는 구간은 useCameras() 캐시를 재사용해 그린다(B). */
 export function useWalkEdges(enabled = true) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: queryKeys.map.walkEdges,
     queryFn: async () => {
-      const [edges, cameras] = await Promise.all([getWalkEdges(), loadCameras()]);
+      const [edges, cameras] = await Promise.all([
+        getWalkEdges(),
+        qc.ensureQueryData({
+          queryKey: queryKeys.map.cameras(),
+          queryFn: () => loadCameras(),
+          staleTime: 60_000,
+        }),
+      ]);
       const nodes = new Map(cameras.map((c) => [c.id, c]));
       return edges.map((e) => fromServerWalkEdge(e, nodes));
     },

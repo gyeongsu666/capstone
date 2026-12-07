@@ -27,4 +27,6 @@ export type ServerVideoStats = S['VideoStats'];
 export type ServerDemoTimeAlignment = S['DemoTimeAlignment'];
 export type ServerDecisionReverseRequest = S['DecisionReverseRequest'];
 export type ServerSystemSettings = S['SystemSettings'];
-export type ServerSystemSettingsPatch = S['SystemSettingsPatch'];
+export type ServerSystemSettingsPatch = Omit<S['SystemSettingsPatch'], 'max_upload_bytes'> & {
+  max_upload_bytes?: number | null;
+};

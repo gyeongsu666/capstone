@@ -3,10 +3,12 @@ import { UploadOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useUploadVideo } from '@/api/admin';
 import { isApiError } from '@/api/client';
+import { useSettings } from '@/api/common';
 import { useCameras } from '@/api/map';
 import { cameraLabel } from '@/api/view';
 import { CameraLayer, KakaoMap } from '@/map';
 import { statusColor } from '@/theme';
+import { checkUploadFileSize, formatUploadLimit } from '@/utils/uploadLimits';
 
 interface UploadValues {
   cameraId: string;
@@ -26,6 +28,7 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
   const [form] = Form.useForm<UploadValues>();
   const { message } = App.useApp();
   const upload = useUploadVideo();
+  const { data: settings } = useSettings();
   const { data: cameras = [] } = useCameras();
   const file = Form.useWatch('file', form);
   const cameraId = Form.useWatch('cameraId', form);
@@ -128,10 +131,21 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
         <Form.Item
           name="file"
           label="영상 파일"
-          rules={[{ required: true, message: '영상 파일을 고르세요.' }]}
+          rules={[
+            { required: true, message: '영상 파일을 고르세요.' },
+            {
+              validator: (_, value: File | undefined) => {
+                if (!value) return Promise.resolve();
+                const err = checkUploadFileSize(value, settings?.maxUploadBytes, {
+                  label: '영상 파일',
+                });
+                return err ? Promise.reject(new Error(err)) : Promise.resolve();
+              },
+            },
+          ]}
           valuePropName="file"
           getValueFromEvent={(e: { file: File }) => e.file}
-          extra="2GB까지"
+          extra={`최대 ${formatUploadLimit(settings?.maxUploadBytes)}`}
         >
           <Upload accept="video/*" maxCount={1} beforeUpload={() => false} showUploadList={false}>
             <Button icon={<UploadOutlined />}>{file ? file.name : '파일 고르기'}</Button>

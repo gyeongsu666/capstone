@@ -61,6 +61,8 @@ export interface CandidateView {
   status: CandidateStatusView;
   /** 이 후보의 유효 판단(보류 등). 없으면 null */
   decisionId: string | null;
+  /** 보류 등 유효 판단의 낙관적 잠금 버전(번복 시 expected_version) */
+  decisionVersion?: number | null;
   /** 유사도 기준 미만 */
   belowThreshold: boolean;
   /** 자동 필터 밖이지만 유사도가 높아 올라온 후보 */
@@ -309,6 +311,7 @@ export interface SettingsView {
   walkSpeedMps: Record<WalkSpeedPresetView, number | null>;
   similarityThresholdDefault: number | null;
   alertHighThreshold: number | null;
+  maxUploadBytes: number | null;
 }
 
 // ---------- 동선 추적 ----------
@@ -321,6 +324,8 @@ export interface QueryView {
   /** 기준 사진(또는 트랙렛 썸네일) 주소 */
   imageUrl: string | null;
   queryVersion: number;
+  /** 특징 추출 작업 ID(새로고침·화면 이동 후 폴링 복원용) */
+  taskId?: string | null;
   /** 확정한 장면이 있으면 기준 대상을 바꿀 수 없다 */
   locked: boolean;
   timeFrom: string;
@@ -557,8 +562,8 @@ export interface SettingsFormView {
   similarityThresholdDefault: number | null;
   alertHighThreshold: number | null;
   outOfFilterThreshold: number | null;
-  /** 범위 3단계 누적 비율: 높음 r1 < 중간 r2 < 낮음 1 */
-  areaLevelRatios: { high: number; mid: number };
+  /** 범위 3단계 누적 비율: 높음 r1 < 중간 r2 < 낮음 1 (서버 미설정이면 null) */
+  areaLevelRatios: { high: number | null; mid: number | null };
   areaBufferM: number | null;
   maxUploadMb: number | null;
   version: number;

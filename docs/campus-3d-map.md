@@ -49,7 +49,7 @@
 | **공용 래퍼** | `frontend/src/map/KakaoMap.tsx` | 4모드 전환(`campus3d`/`campus2d`/`kakao-road`/`kakao-hybrid`), `localStorage` 저장, WebGL 감지 |
 | **추상화 레이어** | `frontend/src/map/primitives.tsx` | `MapPolygon`, `MapPolyline`, `MapOverlay` (엔진에 따라 Three.js 또는 카카오맵으로 자동 라우팅) |
 | **3D 엔진** | `frontend/src/map/campus3d/Campus3DMap.tsx` | Three.js 씬, `OrbitControls`, 동적 레이어 동기화, 건물 라벨·오버레이 투영 |
-| **정적 캐시** | `frontend/src/map/campus3d/campusStaticCache.ts` | 466동 건물·도로·광장·운동장·녹지·수계를 세션당 1회 병합 캐싱 |
+| **정적 캐시** | `frontend/src/map/campus3d/campusStaticCache.ts` | 444동 건물·도로·광장·운동장·녹지·수계·등고선·옹벽·담장을 세션당 1회 병합 캐싱 |
 | **좌표 변환** | `frontend/src/map/campus3d/campusGeo.ts` | GRS80 횡메르카토르(EPSG:5186 ↔ WGS84) 정밀 변환 |
 | **캠퍼스 데이터** | `frontend/src/map/campus3d/campus-geometry.ts` / `campus-assignments.ts` / `campus-data.ts` | 1:1m 실측 지형 벡터, 45개 주요 대학 건물 DXF 핸들 매핑 및 카테고리·층고 정의 |
 | **3D 경로** | `frontend/src/map/campus3d/routeMesh.ts` | 6종 스타일(`route`/`pending`/`selected`/`draft`/`detour`/`edge`) 입체 3D 튜브·화살표 생성 |
@@ -72,12 +72,12 @@
 - **씬 축 매핑**: `x = x5186 - ORIGIN_X` (+X = 동쪽 m), `z = -(y5186 - ORIGIN_Y)` (-Z = 정북 m), `1 씬 단위 = 1m`
 - **변환 정밀도**: `campusGeo.ts`와 `campus_geo.py`에 동일한 GRS80 횡메르카토르 순·역변환 공식을 직접 구현했으며, PostGIS `ST_Transform(4326 <-> 5186)` 대비 **전체 8개 실제 CCTV 좌표 기준 최대 오차 `0.040mm`**를 검증했습니다.
 
-### 3.3 DXF 추출 레이어 (`1250m × 1380m` 범위)
+### 3.3 DXF 추출 레이어 (`1120m × 1290m` 범위)
 | 레이어 | DXF 코드 | 개수 | 3D 표현 |
 | :--- | :--- | ---: | :--- |
-| 건물 윤곽 | 건물 폴리곤 | 466동 | 캠퍼스 주요 45동(100% 핸들 매칭, 실제 층고 `5~24m`, 카테고리색) + 주변 건물(연회색 `5.5~10.5m`) |
-| 도로 경계선 | `A0013110/3112/3117/3118` | 326선 | 도로 윤곽선 (`#8f998a`) |
-| 도로 중심선 | `A0023210/3119` | 306선 | 폭 `7.5m` 포장 리본 (`#f2f0e6`) + 중심선 (`#d8d5c7`) |
+| 건물 윤곽 | 건물 폴리곤 | 444동 | 캠퍼스 주요 45동(100% 핸들 매칭, 실제 층고 `5~24m`, 카테고리색) + 주변 건물(연회색 `5.5~10.5m`) + 연결통로·캐노피·필로티 `B0014116` 103개(벽 없이 `y = 4.4m` 반투명 캐노피 지붕, 시야각/가림 통과) |
+| 도로 경계선 | `A0013110/3112/3117/3118` | 317선 | 도로 윤곽선 (`#8f998a`) |
+| 도로 중심선 | `A0023210/3119` | 294선 | 폭 `7.5m` 포장 리본 (`#f2f0e6`) + 중심선 (`#d8d5c7`) |
 | 도로 포장·광장·운동장 | `A0033324`, `A0053326` | 69면 | 광장/주차장(`#e8e6dc`) + **A2 종합운동장**(`124m × 152.6m`, `#c8997c`) 자동 분리 |
 | 녹지·산림 | `D0015112` | 88면 | 캠퍼스 녹지 (`#b8cca0`) |
 | 구기장/체육시설 | `C0523121` | 2면 | 코트/필드 (`#9ab88a`) |
@@ -95,10 +95,10 @@
 ### 4.2 렌더링 성능 최적화 (랙 제거)
 초기 3D 구현에서는 건물 수백 동을 개별 `Mesh`로 생성하고 `MeshStandardMaterial` + 실시간 그림자(`PCFSoftShadowMap`) + 매 프레임 연속 `requestAnimationFrame` 루프를 돌려 진입·조작 시 랙이 발생했습니다. 이를 아래와 같이 최적화했습니다.
 
-1. **정적 지오메트리 1회 병합 캐싱 (`campusStaticCache.ts`)**: `mergeGeometries`로 466동 건물 지붕·4개 카테고리 벽면·주변 건물·윤곽선·도로·녹지·광장을 약 **15개 draw call**로 압축하고 모듈 전역에 캐시(최초 1회 약 `245ms`, 이후 재진입 시 `0ms`). 나무 220그루와 옥상 구조물 39개는 `InstancedMesh` 사용.
+1. **정적 지오메트리 참조 카운트 캐싱 (`campusStaticCache.ts`)**: `mergeGeometries`로 444동 건물 지붕·4개 카테고리 벽면·주변 건물·연결통로 캐노피(`B0014116`)·윤곽선·도로·녹지·광장을 소수 draw call로 압축하고 참조 카운트(`acquireCampusStaticAssets`/`releaseCampusStaticAssets`)로 관리합니다. 동시에 열린 3D 지도가 모두 닫히면 공유 지오메트리를 `dispose()`하고 `renderer.forceContextLoss()`로 WebGL 컨텍스트를 즉시 반환합니다. 나무와 가로등·옥상 구조물은 `InstancedMesh` 사용(나무 ON/OFF 토글 지원).
 2. **경량 셰이딩 & 픽셀비 고정**: `MeshLambertMaterial`, `shadowMap.enabled = false`, `renderer.setPixelRatio(1)`.
-3. **이벤트 기반 렌더링 (Demand-driven)**: `enableDamping = false`로 두고 카메라 조작·리사이즈·레이어 변경·목표 이동 애니메이션 중에만 `invalidate()`로 필요한 프레임을 렌더링.
-4. **React 재렌더 방어 (`primitives.tsx`)**: 배열 참조가 매 렌더마다 새로 생성돼도 실제 좌표가 같으면 지오메트리를 재생성하지 않도록 구조적 `pathKey` 메모이제이션 적용.
+3. **이벤트 기반 렌더링 (Demand-driven) & 스타일 전용 갱신**: `enableDamping = false`로 두고 카메라 조작·리사이즈·레이어 변경·목표 이동 애니메이션 중에만 `invalidate()`로 필요한 프레임을 렌더링. 경로의 색상·투명도만 바뀐 경우 튜브 지오메트리를 재생성하지 않고 `update3DRouteStyle()`로 머티리얼만 갱신합니다.
+4. **React 재렌더 방어 (`primitives.tsx`)**: 전체 점 좌표를 FNV-1a로 해싱하는 `ringKey()`를 적용해 배열 참조만 바뀌면 재생성을 생략하고, 화각(`fov`)이나 다각형 형상이 바뀌면 누락 없이 즉시 다시 그립니다.
 
 ### 4.3 입체 3D 경로 시각화 (`routeMesh.ts`)
 경로가 바닥에 납작하게 붙어 시인성이 떨어지는 문제를 해결하기 위해, 모든 경로를 4개 입체 요소가 결합된 단일 3D 그룹으로 생성합니다.
@@ -117,8 +117,9 @@
 일반 지도 UX에 맞춰 `OrbitControls`를 재구성했습니다.
 - **좌클릭 드래그**: 지도 수평 이동 (`THREE.MOUSE.PAN`, `screenSpacePanning = false`)
 - **우클릭 드래그 / `Shift` + 좌클릭 드래그**: 3D 회전 (`THREE.MOUSE.ROTATE`)
-- **마우스 휠**: 확대/축소 (`minDistance: 45m`, `maxDistance: 2400m`)
-- **클릭 판정**: 드래그 이동 거리 `5px` 이하인 좌클릭만 지점/경로 선택으로 처리해 이동 중 오클릭 방지 (경로 클릭 허용 반경 `9m`).
+- **마우스 휠**: 확대/축소 (`minDistance: 45m`, `maxDistance: 1450m`)
+- **클릭 판정**: 드래그 이동 거리 `5px` 이하인 좌클릭만 지점/경로 선택으로 처리해 이동 중 오클릭 방지 (실제 지면 `y = 0` 평면 교차, 경로 클릭 허용 반경 `9m`).
+- **WebGL 컨텍스트 손실 대응**: `webglcontextlost`/`webglcontextrestored` 이벤트 핸들러로 문맥 손실 시 안내 및 즉시 복구 버튼을 표시합니다.
 
 ---
 
@@ -146,15 +147,35 @@
 
 기존 OSM 도로망 대신 1:1m 수치지도 DXF(`mnu_campus_geometry.json`)로 캠퍼스 전용 보행 네트워크를 구축했습니다.
 
-1. **건물 회피 버퍼**: 466동 건물 윤곽에 `0.8m` 여유 버퍼 적용 후 `shapely.prepared.prep`으로 고속 교차 검사.
-2. **3계층 노드 생성**:
-   - 도로 중심선(`roadCenterlines`) `20m` 분할 (`snap 5.5m`)
-   - 도로 경계/보행로(`roads`) `26m` 분할 (`snap 8.0m`)
-   - 캠퍼스 핵심 구역 내 건물 바깥 보행 마당/광장 격자 `30m` 간격 (`snap 14m`)
-3. **6방향(60°) 가시 이웃 연결**: `20m` 공간 해시로 반경 `38m` 이내 건물에 가로막히지 않는 이웃 노드를 연결하고 최대 연결 컴포넌트 유지.
-4. **DB 반영 결과 (`left2-dev`)**:
-   - `road_nodes`: **2,586개**, `road_edges`: **6,065개** (총 `153,376m`)
-   - 관리자 수동 보정 경로(`source='manual'`) **7개 보존** + 나머지 **21개** 카메라 쌍 자동 재계산 (`28/28 ok`, 실패 0건, 전체 8개 카메라 상호 도달 가능).
+1. **장애물 회피 버퍼**: 444동 건물 윤곽(`1.0m` 버퍼)과 함께 **담장(`fences`, `0.4m`), 옹벽·사면(`slopes`, `0.4m`), 수계(`water`, `0.8m`)**를 통합 장애물(`shapely.prepared.prep`)로 차단해 모든 보행 간선의 관통 `0건`을 보장합니다.
+2. **실제 보행망 기반 노드 생성(전면 격자 배제)**:
+   - 도로 중심선(`roadCenterlines`) `18m` 분할 (`snap 5.5m`)
+   - 도로 경계/보행로(`roads`) `24m` 분할 (`snap 7.5m`)
+   - 캠퍼스 건물 외곽 보행로(`2.5m` 둘레, `snap 8.0m`)
+   - 실제 보행 광장(`plazas`) 내부 연결 노드 (`20m` 간격, `snap 12m`)
+3. **인접 교차 연결 + 최소 컴포넌트 브리지**: 반경 `20m` 4방향 장애물 비관통 교차 연결 후, 분리된 덩어리만 최단 가시 브리지(`<= 48m`)로 최소 연결해 최대 연결 컴포넌트를 유지합니다.
+4. **DB 벌크 반영 결과 (`left2-dev`)**:
+   - `road_nodes`: **1,564개**, `road_edges`: **2,667개** (총 `49.1km`, 원본 도로 6m 이내 비율 `87.5%`, 건물·담장·옹벽·수계 관통 `0건`)
+   - 전체 8개 실제 CCTV 56/56 쌍 상호 도달 및 고체 건물 관통 `0.00m` 검증 완료.
+
+### 6.1 DXF 지오메트리 및 보행로 재생성 절차
+
+원본 DXF 또는 건물 매핑(`campus-assignments.ts`)을 수정했을 때는 아래 4단계 순서로 재생성·반영합니다.
+
+```bash
+# 1) DXF에서 프론트 TS(campus-geometry.ts)와 백엔드 JSON(mnu_campus_geometry.json) 동시 재생성
+python3 scripts/extract_mnu_dxf.py
+
+# 2) 캠퍼스 보행로 그래프를 DB(road_nodes·road_edges)에 벌크 교체 반영
+docker exec left2-dev-api-1 python3 -m app.cli import-campus-roads
+
+# 3) 이미지 재빌드 및 API·워커·프론트엔드 재시작
+#    (mnu_campus_geometry.json 수정 시각 변화 시 런타임 캐시는 자동 무효화되나, 이미지에 포함된 파일 갱신 필요)
+docker compose build api worker-cpu frontend
+docker compose up -d api worker-cpu worker-gpu watch frontend
+
+# 4) 관리자 화면(또는 POST /api/walk-graph/recalculate)에서 카메라 쌍 도보 경로 재계산 실행
+```
 
 ---
 

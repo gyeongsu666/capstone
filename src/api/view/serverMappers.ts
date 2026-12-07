@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 // 백엔드 openapi.json 모양 → 화면용 타입. 서버 모양이 바뀌면 이 파일만 고친다.
+import { API_BASE_URL } from '@/api/config';
 import {
   areaView,
   idView,
@@ -114,10 +115,12 @@ export const fromServerSettings = (s: ServerSystemSettings): SettingsView => ({
   },
   similarityThresholdDefault: s.default_similarity_threshold,
   alertHighThreshold: s.alert_high_threshold,
+  maxUploadBytes: s.max_upload_bytes,
 });
 
 export const fromServerSettingsForm = (s: ServerSystemSettings): SettingsFormView => {
-  const [high = 0.5, mid = 0.8] = s.area_level_ratios;
+  const high = s.area_level_ratios.length >= 2 ? s.area_level_ratios[0] : null;
+  const mid = s.area_level_ratios.length >= 2 ? s.area_level_ratios[1] : null;
   return {
     walkSpeeds: Object.fromEntries(
       PERSON_TYPES.map((t) => {
@@ -322,20 +325,25 @@ export const fromServerTrackletScene = (ts: S['TrackletScene']) =>
     h: ts.source_height_px,
   });
 
-const toMinutes = (s: number | null) => (s === null ? null : Math.round(s / 60));
+const formatDurationShort = (s: number | null | undefined): string | null => {
+  if (s === null || s === undefined) return null;
+  const rounded = Math.round(s);
+  if (Math.abs(rounded) < 60) return `${rounded}초`;
+  return `${Math.round(s / 60)}분`;
+};
 
 /** 근거: 서버가 준 코드와 설명만 쓴다(사람 겹침·방향은 자체 추정하지 않음, 요청서 R5) */
 function reasonsOf(r: S['CandidateReason']): ReasonView[] {
   const list: ReasonView[] = [];
-  const min = toMinutes(r.minimum_travel_time_s);
-  const avail = toMinutes(r.available_time_s);
+  const minLabel = formatDurationShort(r.minimum_travel_time_s);
+  const availLabel = formatDurationShort(r.available_time_s);
   for (const code of r.reason_codes) {
     if (code === 'TIME_FEASIBLE')
       list.push({
         kind: 'route_ok',
         text:
-          avail !== null && min !== null
-            ? `이동 시간 맞음 (${avail}분 / 최소 ${min}분)`
+          availLabel !== null && minLabel !== null
+            ? `이동 시간 맞음 (${availLabel} / 최소 ${minLabel})`
             : '이동 시간 맞음',
       });
     else if (code === 'TIME_REVIEW_REQUIRED')
@@ -363,8 +371,8 @@ export const fromServerCandidate = (c: S['Candidate']): CandidateView => ({
   belowThreshold: false,
   outOfFilter: c.reason.time_feasible === false,
   reasons: reasonsOf(c.reason),
-  travelMinutes: toMinutes(c.reason.available_time_s),
-  expectedMinutes: toMinutes(c.reason.minimum_travel_time_s),
+  travelMinutes: secondsToMinutes(c.reason.available_time_s),
+  expectedMinutes: secondsToMinutes(c.reason.minimum_travel_time_s),
   isQueryScene: c.is_query_scene,
 });
 
@@ -479,10 +487,22 @@ export function toRoute(
     .sort((a, b) => a.scene.startAt.localeCompare(b.scene.startAt))
     .map((x, i) => ({ ...x, order: i + 1 }));
   const path: LatLngView[] = [];
+  const pushPoint = (pt: LatLngView) => {
+    const prev = path[path.length - 1];
+    if (!prev || prev.lat !== pt.lat || prev.lng !== pt.lng) path.push(pt);
+  };
   route.scenes.forEach((s, i) => {
-    const seg = i > 0 ? route.segments[i - 1] : undefined;
-    if (seg?.geometry) path.push(...lineView(seg.geometry));
-    else path.push(pointView(s.location));
+    if (i === 0) {
+      const firstReal = route.segments.find((seg) => seg.reason_code !== 'SAME_CAMERA');
+      if (!firstReal?.geometry) pushPoint(pointView(s.location));
+      return;
+    }
+    const seg = route.segments[i - 1];
+    if (seg?.geometry) {
+      lineView(seg.geometry).forEach(pushPoint);
+    } else if (seg?.reason_code !== 'SAME_CAMERA') {
+      pushPoint(pointView(s.location));
+    }
   });
   return { scenes, path, pending: null };
 }
@@ -500,7 +520,7 @@ export function toQueryView(c: ServerCase, thresholdDefault: number | null): Que
           : 'embedding';
   let imageUrl: string | null = null;
   if (q.source_type === 'tracklet' && q.tracklet_id)
-    imageUrl = `/api/tracklets/${q.tracklet_id}/thumbnail`;
+    imageUrl = `${API_BASE_URL}/tracklets/${q.tracklet_id}/thumbnail`;
   // 사진을 바꾸면 주소가 같아도 새로 받게 버전을 붙인다
   else if (q.photo_url) imageUrl = `${q.photo_url}?v=${q.query_version}`;
   return {
@@ -508,6 +528,7 @@ export function toQueryView(c: ServerCase, thresholdDefault: number | null): Que
     source: q.source_type,
     imageUrl,
     queryVersion: q.query_version,
+    taskId: q.task_id ?? null,
     locked: c.summary.confirmed_count > 0,
     timeFrom: c.last_seen_at,
     timeTo: null,
@@ -520,16 +541,6 @@ export function toQueryView(c: ServerCase, thresholdDefault: number | null): Que
 // ---------- 현재 위치·감시·알림 ----------
 
 const AREA_LEVEL: Record<number, AreaLevelView> = { 1: 'high', 2: 'mid', 3: 'low' };
-
-/** 다각형들의 대략적인 가운데(번호 표시 위치) */
-function centerOf(polygons: PolygonView[]): LatLngView {
-  const pts = polygons.flatMap((p) => p[0] ?? []);
-  const n = Math.max(1, pts.length);
-  return {
-    lat: pts.reduce((s, p) => s + p.lat, 0) / n,
-    lng: pts.reduce((s, p) => s + p.lng, 0) / n,
-  };
-}
 
 export function fromServerSearchArea(a: S['SearchArea']): SearchAreaView {
   const asOfMs = new Date(a.as_of).getTime();
@@ -562,7 +573,7 @@ export function fromServerSearchArea(a: S['SearchArea']): SearchAreaView {
         rank: p.rank,
         name: first ?? `우선 구역 ${p.rank}`,
         reason: rest.join(' · '),
-        center: centerOf(polygons),
+        center: polygonsCenter(polygons),
         polygons,
       };
     }),

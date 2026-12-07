@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 import { CustomOverlayMap, Polygon, Polyline } from 'react-kakao-maps-sdk';
 import type { LatLngView } from '@/api/view';
+import { polygonPathKey, ringKey } from '@/map/ringKey';
 
 export interface MapPolygonProps {
   path: LatLngView[] | LatLngView[][];
@@ -99,22 +100,6 @@ export interface Campus3DContextValue {
 const MapEngineContext = createContext<Campus3DContextValue | null>(null);
 
 export const MapEngineProvider = MapEngineContext.Provider;
-
-function ringKey(ring: LatLngView[]): string {
-  if (ring.length === 0) return '';
-  const f = ring[0];
-  const m = ring[ring.length >> 1];
-  const l = ring[ring.length - 1];
-  return `${ring.length}:${f.lat.toFixed(6)},${f.lng.toFixed(6)}|${m.lat.toFixed(6)},${m.lng.toFixed(6)}|${l.lat.toFixed(6)},${l.lng.toFixed(6)}`;
-}
-
-function polygonPathKey(path: LatLngView[] | LatLngView[][]): string {
-  if (!path.length) return '';
-  if (Array.isArray(path[0])) {
-    return (path as LatLngView[][]).map(ringKey).join(';');
-  }
-  return ringKey(path as LatLngView[]);
-}
 
 /** 3D 캠퍼스 지도 / 카카오맵 공용 다각형 레이어 */
 export function MapPolygon(props: MapPolygonProps) {

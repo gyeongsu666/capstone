@@ -8,6 +8,16 @@ import type { ServerLoginRequest as LoginRequest } from '@/api/server';
 import { useAuthStore } from '@/stores/auth';
 import { layoutColor } from '@/theme';
 
+/** 로그인 뒤 돌아갈 곳이 없을 때 여는 화면 */
+const DEFAULT_REDIRECT = '/cases';
+
+// 서버 스키마(LoginRequest·PasswordChangeRequest)와 backend/app/security.py 의 값에 맞춘다.
+const USERNAME_MAX = 100;
+const PASSWORD_MAX = 128;
+const NEW_PASSWORD_MIN = 10;
+
+const alertStyle = { marginBottom: 16 };
+
 const loginErrorMessage = (e: unknown) => {
   if (isApiError(e, 'INVALID_CREDENTIALS')) return '아이디 또는 비밀번호가 맞지 않아요.';
   if (isApiError(e, 'ACCOUNT_INACTIVE')) return '비활성화된 계정이에요. 관리자에게 문의하세요.';
@@ -28,10 +38,11 @@ export function LoginPage() {
   // 로그인 폼에서 넣은 비밀번호. 비밀번호 변경 폼에서 현재 비밀번호로 다시 쓴다(새로고침하면 사라짐).
   const [currentPassword, setCurrentPassword] = useState<string | null>(null);
 
-  const goNext = () => navigate(from && from !== '/login' ? from : '/cases', { replace: true });
+  const redirectTo = from && from !== '/login' ? from : DEFAULT_REDIRECT;
+  const goNext = () => navigate(redirectTo, { replace: true });
 
   if (status === 'authenticated' && user && !user.mustChangePassword) {
-    return <Navigate to={from && from !== '/login' ? from : '/cases'} replace />;
+    return <Navigate to={redirectTo} replace />;
   }
 
   const mustChange = status === 'authenticated' && !!user?.mustChangePassword;
@@ -85,7 +96,7 @@ function LoginForm({
           type="info"
           showIcon
           message="오래 사용하지 않아 로그아웃됐어요. 다시 로그인하세요."
-          style={{ marginBottom: 16 }}
+          style={alertStyle}
         />
       )}
       {loginMutation.isError && (
@@ -93,7 +104,7 @@ function LoginForm({
           type="error"
           showIcon
           message={loginErrorMessage(loginMutation.error)}
-          style={{ marginBottom: 16 }}
+          style={alertStyle}
         />
       )}
       <Form.Item
@@ -101,14 +112,23 @@ function LoginForm({
         label="아이디"
         rules={[{ required: true, message: '아이디를 입력하세요.' }]}
       >
-        <Input prefix={<UserOutlined />} autoComplete="username" autoFocus />
+        <Input
+          prefix={<UserOutlined />}
+          autoComplete="username"
+          maxLength={USERNAME_MAX}
+          autoFocus
+        />
       </Form.Item>
       <Form.Item
         name="password"
         label="비밀번호"
         rules={[{ required: true, message: '비밀번호를 입력하세요.' }]}
       >
-        <Input.Password prefix={<LockOutlined />} autoComplete="current-password" />
+        <Input.Password
+          prefix={<LockOutlined />}
+          autoComplete="current-password"
+          maxLength={PASSWORD_MAX}
+        />
       </Form.Item>
       <Button type="primary" htmlType="submit" block loading={loginMutation.isPending}>
         로그인
@@ -159,7 +179,7 @@ function PasswordChangeForm({
         showIcon
         message={`${user?.name ?? ''}님, 처음 로그인했어요`}
         description="계속하려면 비밀번호를 바꿔 주세요."
-        style={{ marginBottom: 16 }}
+        style={alertStyle}
       />
       {changeMutation.isError && (
         <Alert
@@ -170,7 +190,7 @@ function PasswordChangeForm({
               ? changeMutation.error.detail
               : '비밀번호를 바꾸지 못했어요.'
           }
-          style={{ marginBottom: 16 }}
+          style={alertStyle}
         />
       )}
       {currentPassword === null && (
@@ -179,19 +199,38 @@ function PasswordChangeForm({
           label="현재 비밀번호"
           rules={[{ required: true, message: '현재(임시) 비밀번호를 입력하세요.' }]}
         >
-          <Input.Password autoComplete="current-password" />
+          <Input.Password autoComplete="current-password" maxLength={PASSWORD_MAX} />
         </Form.Item>
       )}
       <Form.Item
         name="new_password"
         label="새 비밀번호"
-        extra="10~128자, 지금 비밀번호와 다르게 써 주세요."
+        extra={`${NEW_PASSWORD_MIN}~${PASSWORD_MAX}자, 지금 비밀번호와 다르게 써 주세요.`}
+        dependencies={['current_password']}
         rules={[
           { required: true, message: '새 비밀번호를 입력하세요.' },
-          { min: 10, max: 128, message: '10~128자로 입력하세요.' },
+          {
+            min: NEW_PASSWORD_MIN,
+            max: PASSWORD_MAX,
+            message: `${NEW_PASSWORD_MIN}~${PASSWORD_MAX}자로 입력하세요.`,
+          },
+          // 서버(password_policy_error, PASSWORD_UNCHANGED)와 같은 규칙을 미리 검사한다
+          ({ getFieldValue }) => ({
+            validator: (_, value?: string) => {
+              if (!value) return Promise.resolve();
+              if (value.trim() !== value) {
+                return Promise.reject(new Error('비밀번호 앞뒤에 공백을 둘 수 없어요.'));
+              }
+              const current = currentPassword ?? getFieldValue('current_password');
+              if (current && value === current) {
+                return Promise.reject(new Error('지금 비밀번호와 다르게 정해 주세요.'));
+              }
+              return Promise.resolve();
+            },
+          }),
         ]}
       >
-        <Input.Password autoComplete="new-password" autoFocus />
+        <Input.Password autoComplete="new-password" maxLength={PASSWORD_MAX} autoFocus />
       </Form.Item>
       <Form.Item
         name="confirm"
@@ -207,7 +246,7 @@ function PasswordChangeForm({
           }),
         ]}
       >
-        <Input.Password autoComplete="new-password" />
+        <Input.Password autoComplete="new-password" maxLength={PASSWORD_MAX} />
       </Form.Item>
       <Button type="primary" htmlType="submit" block loading={changeMutation.isPending}>
         비밀번호 바꾸기
