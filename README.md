@@ -31,7 +31,7 @@
 | DB | PostgreSQL 18 + PostGIS(좌표) + pgvector(Re-ID 벡터) |
 | 영상 분석 | YOLO26n(사람 검출) + ByteTrack(추적) + Intel person-reidentification-retail-0287(OpenVINO, 256차원) |
 | 지도 | 카카오맵 SDK |
-| 도보 경로 | SK Tmap 보행자 경로 API(키 필요) 또는 직선 거리 추정(시연용). 팀 확정 전 |
+| 도보 경로 | OpenStreetMap 길 지도(`import-osm`으로 가져옴) + 요청 때 최단 거리 계산. 길 지도가 없으면 직선 거리 × 1.3 추정. Tmap은 캠퍼스가 서비스 지역 밖이라 쓰지 않음 |
 | 배포 | Docker Compose(GPU 서버, NVIDIA Container Toolkit), Tailscale(서버 접속) |
 
 ## 브랜치
@@ -40,9 +40,9 @@
 | --- | --- |
 | `backend` | 백엔드(FastAPI·DB·워커)와 배포 구성. `model` 브랜치를 합쳐 모델 코드도 들어 있다 |
 | `frontend` | 웹 화면(React) |
-| `docs` | 공통 문서: API 명세 `docs/api/openapi.json`(1.1.0), 프론트 요청서, 기능 요구사항 |
+| `docs` | 공통 문서: API 명세 `docs/api/openapi.json`(1.8.1), 프론트 요청서, 기능 요구사항 |
 | `model` | 모델 벤치마크와 트랙렛 DB 파이프라인(모델 팀) |
-| `develop` | 이 문서(프로젝트 소개와 실행 방법) |
+| `develop` → `main` | 이 문서(프로젝트 소개와 실행 방법). `develop`에서 고치고 `main`에 합친다 |
 
 ---
 
@@ -52,14 +52,14 @@
 
 | 방법 | 무엇이 동작하나 | 필요한 것 |
 | --- | --- | --- |
-| A. 화면만(가짜 서버) | 모든 화면과 흐름. 데이터는 브라우저 안 가짜 서버(MSW) | Node.js, 카카오 JavaScript 키 |
+| A. 화면만(가짜 서버) | 12/3 이전 화면과 흐름. 데이터는 브라우저 안 가짜 서버(MSW) | Node.js, 카카오 JavaScript 키 |
 | B. GPU 서버 배포 | 백엔드 전체: API, DB, 영상 분석, 사진 특징 추출, 실시간 감시 | Docker, NVIDIA GPU, 서버 계정(docker 그룹) |
 | C. 화면을 실제 서버에 연결 | A의 화면 + B의 실제 데이터 | A + B |
 | D. 로컬 백엔드(서버 없이) | API와 화면 흐름(워커 없음) | Python 3.11 |
 
 ## A. 화면만 실행(가짜 서버)
 
-백엔드 없이 브라우저 안의 가짜 서버(MSW)로 모든 화면이 동작한다.
+백엔드 없이 브라우저 안의 가짜 서버(MSW)로 화면이 동작한다. 12/3 이후 추가한 기능(길 위로 퍼지는 범위·재생 막대, 안 찍힌 카메라, 시연용 실시간 영상 등)은 가짜 서버에 없으므로 B + C로 확인한다.
 
 **준비물**: Node.js 22.12 이상(또는 20.19 이상), 크롬, 카카오 JavaScript 키
 
@@ -136,6 +136,7 @@ scripts/left.sh up                         # 이미지 빌드 후 전체 실행(
 scripts/left.sh migrate                    # DB 스키마 생성
 scripts/left.sh create-admin admin 관리자   # 첫 관리자. 임시 비밀번호가 한 번만 출력된다
 scripts/left.sh seed-demo-settings         # 시연용 임시 설정값(팀 확정값 아님)
+docker compose exec -T api python -m app.cli import-osm   # 카메라 주변 OpenStreetMap 길 지도 가져오기(카메라 등록 후)
 scripts/left.sh check                      # /api/health + CPU·GPU 워커 왕복 확인
 ```
 
@@ -147,7 +148,7 @@ scripts/left.sh check                      # /api/health + CPU·GPU 워커 왕�
 | --- | --- | --- |
 | `API_BIND`, `API_PORT` | `127.0.0.1`, `8000` | API를 여는 주소. 기본은 서버 안에서만. 팀원에게 열 때 서버 Tailscale 주소로 바꾼다 |
 | `ALLOWED_ORIGINS` | `http://localhost:5173` | 화면 주소(쉼표 구분). 다른 주소로 화면을 띄우면 추가 |
-| `WALK_ROUTE_PROVIDER`, `TMAP_APP_KEY` | `tmap`, 비어 있음 | 도보 경로 제공자. 키가 없으면 `straight`(직선 × 1.3 추정)로 바꾼다 |
+| `WALK_ROUTE_PROVIDER`, `TMAP_APP_KEY` | `tmap`, 비어 있음 | 카메라 쌍 도보 구간 계산 방식. 목포대 캠퍼스는 Tmap 서비스 지역 밖이라 `straight`(직선 × 1.3)로 둔다. `import-osm`으로 길 지도를 넣으면 범위·이동 시간은 길 지도 최단 거리를 쓴다 |
 | `MEDIA_ROOT_HOST` | `./data/media` | 영상·썸네일·스냅샷 저장 폴더 |
 | `LEFT_UID`, `LEFT_GID` | 실행한 계정의 uid·gid | 컨테이너를 서버 계정과 같은 uid로 돌린다(저장 폴더 쓰기 권한) |
 
@@ -222,17 +223,25 @@ cd backend && ../.venv311/Scripts/python tools/dev_local.py --reset   # http://1
 
 ---
 
-## 현재 상태(2026-11-30)
+## 현재 상태(2026-12-08)
 
-- API 명세(openapi 1.1.0) 70개 구현, 테스트 83개 통과(서버 PostGIS DB 포함)
-- GPU 서버 배포 완료: 컨테이너 6개, GPU 워커 CUDA 동작, 모델 추론 확인
-- 화면은 로컬 백엔드·서버 백엔드 모두에 붙여 주요 흐름(로그인, 검색, 판단·번복, 현재 위치 범위, 출현 알림, 관리자 화면) 확인
+- API 명세(openapi 1.8.1) 77개 구현, 백엔드 테스트 107개 통과
+- GPU 서버 배포: 컨테이너 6개(api, worker-cpu, worker-gpu, watch, db, redis), Alembic 0006까지 적용
+- 목포대 영상 5개를 서버 GPU로 분석해 시연(기준 인물이 카메라 4대를 거치는 동선 복원)
+- 12/3 이후 추가
+  - 기준 장면 표시, 첫 검색은 모든 시간대
+  - OpenStreetMap 길 지도 + 카메라를 길에 붙임, 범위가 길을 따라 퍼짐
+  - 현재 위치 범위 재생 막대(시간에 따라 퍼지는 모습)
+  - 안 찍힌 카메라 너머 차단, 감시 시간 기록, 시연용 실시간 영상
+  - 카메라 시계 오차 여유 60초
+  - 확인 영역: 후보 인물 썸네일 ↔ 앞뒤 5초 영상
 
 **남은 것·제약**
 
-- 목포대 영상으로 서버 GPU 분석 전체 흐름 확인
-- 도보 경로 API(Tmap) 확정 전에는 직선 추정
-- 보행 속도·유사도 기준·범위 비율 등 기준값은 임시값(관리자 화면에서 변경)
+- 실시간 감시 시연 리허설
+- 보행 속도·유사도 기준·범위 비율 등 기준값은 임시값(관리자 화면에서 변경). 이 모델에서 같은 사람의 다른 카메라 유사도는 0.56~0.76이라 기준 0.58 정도가 맞다
+- OSM에 빠진 길은 관리자가 카메라 쌍 구간을 직접(manual) 넣어 보완한다
+- 사건은 삭제하지 않고 종결만 한다
 - 하이라이트 영상은 만들지 않는다. 원본 구간 재생과 사람 박스로 강조한다
 - 데이터 보관은 기간 설정·삭제 예정 조회만 하고 자동 삭제는 하지 않는다
 
