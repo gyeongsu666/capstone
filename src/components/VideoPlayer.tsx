@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Button, Modal, Spin } from 'antd';
-import { ExpandOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { Button, Modal, Spin, Tooltip } from 'antd';
+import {
+  ExpandOutlined,
+  FullscreenExitOutlined,
+  FullscreenOutlined,
+  VideoCameraOutlined,
+} from '@ant-design/icons';
 import type { BoxView, SceneView, TrackPointView } from '@/api/view';
 import { boxAt } from '@/utils/box';
 import { formatTime } from '@/utils/format';
@@ -102,12 +107,32 @@ export function VideoPlayer({
   autoPlay = true,
   style,
 }: VideoPlayerProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const [ratio, setRatio] = useState(16 / 9);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const from = Math.max(0, scene.clipStartSec - paddingSec);
   const to = scene.clipEndSec + paddingSec;
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(document.fullscreenElement === containerRef.current);
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen?.();
+    } else {
+      void el.requestFullscreen?.();
+    }
+  };
 
   const t = useFrameTime(videoRef, (v) => {
     if (!v.paused && v.currentTime >= to) v.pause();
@@ -119,40 +144,89 @@ export function VideoPlayer({
         ? scene.bbox
         : null;
 
+  const canFullscreen =
+    typeof document !== 'undefined' && !!document.fullscreenEnabled && !!scene.videoUrl && !failed;
+
   return (
     <div style={style}>
       <div
-        style={{
-          position: 'relative',
-          width: '100%',
-          aspectRatio: String(ratio),
-          background: '#111827',
-          borderRadius: 6,
-          overflow: 'hidden',
-        }}
+        ref={containerRef}
+        style={
+          isFullscreen
+            ? {
+                width: '100vw',
+                height: '100vh',
+                background: '#000',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }
+            : {
+                position: 'relative',
+                width: '100%',
+                aspectRatio: String(ratio),
+                background: '#111827',
+                borderRadius: 6,
+                overflow: 'hidden',
+              }
+        }
       >
-        {!scene.videoUrl || failed ? (
-          <MediaFallback scene={scene} message={NO_MEDIA} />
-        ) : (
-          <>
-            <video
-              ref={videoRef}
-              src={scene.videoUrl}
-              controls
-              muted
-              autoPlay={autoPlay}
-              playsInline
-              onLoadedMetadata={(e) => {
-                const v = e.currentTarget;
-                if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
-                v.currentTime = from;
-              }}
-              onError={() => setFailed(true)}
-              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
-            />
-            {box && <PersonBox box={box} />}
-          </>
-        )}
+        <div
+          style={
+            isFullscreen
+              ? {
+                  position: 'relative',
+                  width: `min(100vw, calc(100vh * ${ratio}))`,
+                  height: `min(100vh, calc(100vw / ${ratio}))`,
+                }
+              : { position: 'relative', width: '100%', height: '100%' }
+          }
+        >
+          {!scene.videoUrl || failed ? (
+            <MediaFallback scene={scene} message={NO_MEDIA} />
+          ) : (
+            <>
+              <video
+                ref={videoRef}
+                src={scene.videoUrl}
+                controls
+                controlsList="nofullscreen"
+                disablePictureInPicture
+                muted
+                autoPlay={autoPlay}
+                playsInline
+                onDoubleClick={toggleFullscreen}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
+                  v.currentTime = from;
+                }}
+                onError={() => setFailed(true)}
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+              />
+              {box && <PersonBox box={box} />}
+              {canFullscreen && (
+                <Tooltip title={isFullscreen ? '전체 화면 닫기 (Esc)' : '트래킹 포함 전체 화면'}>
+                  <Button
+                    size="small"
+                    icon={isFullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+                    aria-label={isFullscreen ? '전체 화면 닫기' : '전체 화면'}
+                    onClick={toggleFullscreen}
+                    style={{
+                      position: 'absolute',
+                      right: 8,
+                      top: 8,
+                      zIndex: 2,
+                      background: 'rgba(17,24,39,0.72)',
+                      borderColor: 'rgba(255,255,255,0.25)',
+                      color: '#fff',
+                    }}
+                  />
+                </Tooltip>
+              )}
+            </>
+          )}
+        </div>
       </div>
       <div className="num" style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 4 }}>
         {scene.cameraCode} {formatTime(scene.startAt)} · 장면 앞뒤 {5 + paddingSec}초

@@ -12,6 +12,7 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   Typography,
   type TableProps,
 } from 'antd';
@@ -42,7 +43,10 @@ function TempPasswordModal({
     <Modal
       open={!!info}
       title="임시 비밀번호"
-      onCancel={onClose}
+      // 닫으면 다시 볼 수 없으므로 바깥 클릭·Esc·X로는 닫지 않고 "확인했어요"로만 닫는다
+      closable={false}
+      maskClosable={false}
+      keyboard={false}
       footer={
         <Button type="primary" onClick={onClose}>
           확인했어요
@@ -93,15 +97,18 @@ function ReasonButton({
   danger?: boolean;
   disabled?: boolean;
   loading?: boolean;
-  onConfirm: (reason: string) => void;
+  /** 성공하면 창을 닫고, 실패하면(거절) 사유를 남긴 채 열어 둔다 */
+  onConfirm: (reason: string) => Promise<unknown>;
 }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   return (
     <Popover
       trigger="click"
       open={open && !disabled}
       onOpenChange={(o) => {
+        if (submitting) return;
         setOpen(o);
         if (!o) setReason('');
       }}
@@ -118,7 +125,7 @@ function ReasonButton({
             maxLength={200}
           />
           <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
-            <Button size="small" onClick={() => setOpen(false)}>
+            <Button size="small" disabled={submitting} onClick={() => setOpen(false)}>
               취소
             </Button>
             <Button
@@ -126,10 +133,20 @@ function ReasonButton({
               type="primary"
               danger={danger}
               disabled={!reason.trim()}
+              loading={submitting}
               onClick={() => {
-                onConfirm(reason.trim());
-                setOpen(false);
-                setReason('');
+                setSubmitting(true);
+                onConfirm(reason.trim())
+                  .then(
+                    () => {
+                      setOpen(false);
+                      setReason('');
+                    },
+                    () => {
+                      // 오류 안내는 호출한 쪽에서 한다. 사유를 다시 쓰지 않게 창을 열어 둔다
+                    },
+                  )
+                  .finally(() => setSubmitting(false));
               }}
             >
               {okText}
@@ -150,16 +167,18 @@ function ReasonButton({
  * 비활성화는 되돌릴 수 없다(백엔드에 재활성화 API 없음, D06).
  */
 export function AccountsTab() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const me = useAuthStore((s) => s.user);
   const [q, setQ] = useState('');
   const [role, setRole] = useState<RoleView | undefined>();
+  const [active, setActive] = useState<boolean | undefined>();
   const [adding, setAdding] = useState(false);
   const [temp, setTemp] = useState<{ username: string; password: string } | null>(null);
   const [form] = Form.useForm<{ username: string; name: string; role: RoleView }>();
   const { items, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useUsers({
     q,
     role,
+    active,
   });
   const create = useCreateUser();
   const changeRole = useChangeRole();
@@ -188,24 +207,42 @@ export function AccountsTab() {
       title: '역할',
       key: 'role',
       width: 130,
-      render: (_, u) => (
-        <Select<RoleView>
-          size="small"
-          value={u.role}
-          style={{ width: 100 }}
-          disabled={!u.active}
-          onChange={(r) =>
-            changeRole.mutate(
-              { id: u.id, role: r, version: u.version },
-              {
-                onSuccess: () => message.success(`${u.name}님 역할을 ${ROLE_LABEL[r]}로 바꿨어요.`),
-                onError: (e) => message.error(errorText(e, '역할을 바꾸지 못했어요.')),
-              },
-            )
-          }
-          options={(['admin', 'user'] as const).map((r) => ({ value: r, label: ROLE_LABEL[r] }))}
-        />
-      ),
+      render: (_, u) => {
+        const isMe = u.id === me?.id;
+        const pending = changeRole.isPending && changeRole.variables?.id === u.id;
+        const select = (
+          <Select<RoleView>
+            size="small"
+            value={u.role}
+            style={{ width: 100 }}
+            // 내 역할을 스스로 바꾸면 바로 로그아웃되고 관리자 화면에 다시 못 들어온다
+            disabled={!u.active || isMe || pending}
+            loading={pending}
+            onChange={(r) =>
+              // 고르는 순간 저장되면 잘못 눌러도 그 사람 권한이 바뀌고 세션이 끊기므로 한 번 확인한다
+              modal.confirm({
+                title: `${u.name}님 역할을 ${ROLE_LABEL[r]}로 바꿀까요?`,
+                content: '바꾸면 그 사람은 로그아웃되고 다시 로그인해야 해요. 이용 기록에 남아요.',
+                okText: '바꾸기',
+                cancelText: '취소',
+                onOk: () =>
+                  changeRole.mutateAsync({ id: u.id, role: r, version: u.version }).then(
+                    () => message.success(`${u.name}님 역할을 ${ROLE_LABEL[r]}로 바꿨어요.`),
+                    (e) => message.error(errorText(e, '역할을 바꾸지 못했어요.')),
+                  ),
+              })
+            }
+            options={(['admin', 'user'] as const).map((r) => ({ value: r, label: ROLE_LABEL[r] }))}
+          />
+        );
+        return isMe ? (
+          <Tooltip title="내 역할은 다른 관리자가 바꿀 수 있어요.">
+            <span>{select}</span>
+          </Tooltip>
+        ) : (
+          select
+        );
+      },
     },
     {
       title: '상태',
@@ -230,7 +267,13 @@ export function AccountsTab() {
       width: 210,
       align: 'right',
       render: (_, u) =>
-        u.active ? (
+        // 내 계정의 비밀번호 초기화·비활성화는 막는다. 초기화하면 내 세션이 끊겨 임시 비밀번호를 보기 전에
+        // 로그인 화면으로 넘어가고, 비활성화는 되돌릴 수 없다.
+        u.id === me?.id ? (
+          <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>
+            내 계정은 다른 관리자가 관리해요
+          </span>
+        ) : u.active ? (
           <Space size={4}>
             <ReasonButton
               label="비밀번호 초기화"
@@ -239,12 +282,11 @@ export function AccountsTab() {
               okText="초기화"
               loading={reset.isPending && reset.variables?.id === u.id}
               onConfirm={(reason) =>
-                reset.mutate(
-                  { id: u.id, reason, version: u.version },
-                  {
-                    onSuccess: (r) =>
-                      setTemp({ username: u.username, password: r.temporary_password }),
-                    onError: (e) => message.error(errorText(e, '초기화하지 못했어요.')),
+                reset.mutateAsync({ id: u.id, reason, version: u.version }).then(
+                  (r) => setTemp({ username: u.username, password: r.temporary_password }),
+                  (e) => {
+                    message.error(errorText(e, '초기화하지 못했어요.'));
+                    throw e;
                   },
                 )
               }
@@ -257,11 +299,11 @@ export function AccountsTab() {
               okText="비활성화"
               loading={deactivate.isPending && deactivate.variables?.id === u.id}
               onConfirm={(reason) =>
-                deactivate.mutate(
-                  { id: u.id, reason, version: u.version },
-                  {
-                    onSuccess: () => message.success(`${u.name}님 계정을 비활성화했어요.`),
-                    onError: (e) => message.error(errorText(e, '비활성화하지 못했어요.')),
+                deactivate.mutateAsync({ id: u.id, reason, version: u.version }).then(
+                  () => message.success(`${u.name}님 계정을 비활성화했어요.`),
+                  (e) => {
+                    message.error(errorText(e, '비활성화하지 못했어요.'));
+                    throw e;
                   },
                 )
               }
@@ -288,6 +330,17 @@ export function AccountsTab() {
             value={role}
             onChange={setRole}
             options={(['admin', 'user'] as const).map((r) => ({ value: r, label: ROLE_LABEL[r] }))}
+          />
+          <Select<'active' | 'inactive'>
+            allowClear
+            placeholder="상태"
+            style={{ width: 120 }}
+            value={active === undefined ? undefined : active ? 'active' : 'inactive'}
+            onChange={(v) => setActive(v === undefined ? undefined : v === 'active')}
+            options={[
+              { value: 'active', label: '사용 중' },
+              { value: 'inactive', label: '비활성' },
+            ]}
           />
         </Space>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>
@@ -318,7 +371,11 @@ export function AccountsTab() {
       <Modal
         title="계정 추가"
         open={adding}
-        onCancel={() => setAdding(false)}
+        onCancel={() => {
+          // 다시 열었을 때 이전 입력·오류가 남지 않게(입력값은 Form의 clearOnDestroy가 비운다)
+          create.reset();
+          setAdding(false);
+        }}
         okText="만들기"
         cancelText="취소"
         okButtonProps={{ loading: create.isPending }}
@@ -328,14 +385,15 @@ export function AccountsTab() {
         <Form
           form={form}
           layout="vertical"
+          clearOnDestroy
           initialValues={{ role: 'user' }}
           onFinish={(v) =>
             create.mutate(
               { username: v.username.trim(), name: v.name.trim(), role: v.role },
               {
                 onSuccess: (r) => {
+                  create.reset();
                   setAdding(false);
-                  form.resetFields();
                   setTemp({ username: r.user.username, password: r.temporary_password });
                 },
               },

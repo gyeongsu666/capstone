@@ -45,7 +45,9 @@ export function SystemSettingsTab() {
     data.alertHighThreshold === null ||
     data.areaLevelRatios.high === null ||
     data.areaLevelRatios.mid === null ||
-    PERSON_TYPES.some(([t]) => data.walkSpeeds[t].speedMps === null);
+    PERSON_TYPES.some(
+      ([t]) => data.walkSpeeds[t].speedMps === null || data.walkSpeeds[t].maxSpeedMps === null,
+    );
 
   const num = (
     name: (string | number)[],
@@ -70,7 +72,7 @@ export function SystemSettingsTab() {
       layout="vertical"
       onFinish={(v) =>
         save.mutate(
-          { ...v, version: data.version },
+          { ...v, version: data.version, maxUploadBytes: data.maxUploadBytes },
           {
             onSuccess: () => message.success('시스템 설정을 저장했어요. 새 계산부터 적용돼요.'),
           },
@@ -137,12 +139,29 @@ export function SystemSettingsTab() {
               { min: 0, max: 1, step: 0.01 },
               '새 사건에 적용돼요. 사건마다 바꿀 수 있어요.',
             )}
-            {num(
-              ['alertHighThreshold'],
-              '출현 알림 높음 기준',
-              { min: 0, max: 1, step: 0.01 },
-              '이 값 이상이면 높음, 사건 유사도 기준 이상이면 중간. 기본값보다 커야 해요.',
-            )}
+            <Form.Item
+              name={['alertHighThreshold']}
+              label="출현 알림 높음 기준"
+              extra="이 값 이상이면 높음, 사건 유사도 기준 이상이면 중간. 기본값보다 커야 해요."
+              dependencies={[['similarityThresholdDefault']]}
+              rules={[
+                { required: true, message: '값을 넣으세요.' },
+                // 서버도 기본값 < 높음 기준을 검사한다(같으면 거절)
+                ({ getFieldValue }) => ({
+                  validator: (_, v) => {
+                    const base = getFieldValue(['similarityThresholdDefault']);
+                    if (v === null || v === undefined || base === null || base === undefined) {
+                      return Promise.resolve();
+                    }
+                    return v > base
+                      ? Promise.resolve()
+                      : Promise.reject(new Error('유사도 기준 기본값보다 커야 해요.'));
+                  },
+                }),
+              ]}
+            >
+              <InputNumber min={0} max={1} step={0.01} style={{ width: 160 }} />
+            </Form.Item>
             {num(
               ['outOfFilterThreshold'],
               '범위 밖 확인 기준',
@@ -217,7 +236,16 @@ export function SystemSettingsTab() {
         <Button type="primary" htmlType="submit" loading={save.isPending}>
           저장
         </Button>
-        <Button onClick={() => form.setFieldsValue(data)}>되돌리기</Button>
+        <Button
+          onClick={() => {
+            // 값만 되돌리면 칸마다 뜬 검사 오류와 저장 실패 문구가 남는다
+            form.resetFields();
+            form.setFieldsValue(data);
+            save.reset();
+          }}
+        >
+          되돌리기
+        </Button>
       </Space>
     </Form>
   );

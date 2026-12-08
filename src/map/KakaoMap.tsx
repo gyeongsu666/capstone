@@ -245,6 +245,7 @@ function LoadedKakaoMap({
   level = 4,
   fitTo,
   onClick,
+  cursor,
   mapType,
 }: KakaoMapProps & { mapType: BaseMapType }) {
   const [loading, error] = useKakaoLoader({ appkey: KAKAO_KEY });
@@ -263,6 +264,12 @@ function LoadedKakaoMap({
     ro.observe(el);
     return () => ro.disconnect();
   }, [map]);
+
+  // 카카오 지도는 안쪽 요소에 자체 손 모양 커서를 씌워서 바깥 div의 cursor가 가려진다.
+  // 위치 찍기·그리기 모드의 십자 커서는 지도에 직접 지정한다(빈 문자열이면 기본 커서).
+  useEffect(() => {
+    map?.setCursor(cursor === 'crosshair' ? 'crosshair' : '');
+  }, [map, cursor]);
 
   // 처음 한 번(또는 맞출 점들이 바뀌면) 모든 점이 보이게
   useEffect(() => {

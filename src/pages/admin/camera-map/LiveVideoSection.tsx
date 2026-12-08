@@ -6,7 +6,7 @@ import { useDeleteLiveVideo, useRescheduleLiveVideo, useUploadLiveVideo } from '
 import { isApiError } from '@/api/client';
 import { useSettings } from '@/api/common';
 import type { CameraView, LiveVideoView } from '@/api/view';
-import { checkUploadFileSize } from '@/utils/uploadLimits';
+import { checkUploadFileSize, VIDEO_ACCEPT } from '@/utils/uploadLimits';
 import { clock, livePhase } from '@/utils/liveVideo';
 import { useNow } from '@/utils/useNow';
 
@@ -54,24 +54,49 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
 
   const submitUpload = () => {
     if (!file) return;
+    if (startsAt && startsAt.isBefore(dayjs())) {
+      message.warning('시작 시각이 이미 지났어요. 지금 이후로 골라 주세요.');
+      return;
+    }
+    const usedDefault = !startsAt;
     const start = startsAt ?? defaultStart();
     upload.mutate(
       { id: camera.id, version: camera.version, file, startsAt: start.toISOString() },
       {
-        onSuccess: () => {
-          message.success(
-            `시연용 영상을 올렸어요. ${start.format('HH:mm:ss')}부터 실시간으로 재생돼요.`,
-          );
+        onSuccess: (saved) => {
           setReplacing(false);
           setFile(null);
           setStartsAt(null);
+          // 서버가 같은 요청 안에서 재생용으로 변환하느라 몇 분 걸릴 수 있다. 기본 시작 시각(2분 뒤)이
+          // 그 사이 지나 버리면 앞부분을 건너뛰고 중간부터 재생되므로, 10초 뒤로 다시 맞춘다.
+          if (usedDefault && start.isBefore(dayjs())) {
+            const next = dayjs().add(10, 'second');
+            reschedule.mutate(
+              { id: camera.id, version: saved.version, startsAt: next.toISOString() },
+              {
+                onSuccess: () =>
+                  message.success(
+                    `시연용 영상을 올렸어요. 변환하는 동안 기본 시작 시각이 지나서 ${next.format('HH:mm:ss')}부터 재생하도록 바꿨어요.`,
+                  ),
+                onError,
+              },
+            );
+            return;
+          }
+          message.success(
+            `시연용 영상을 올렸어요. ${start.format('HH:mm:ss')}부터 실시간으로 재생돼요.`,
+          );
         },
         onError,
       },
     );
   };
 
-  const submitReschedule = (start: Dayjs) =>
+  const submitReschedule = (start: Dayjs) => {
+    if (start.isBefore(dayjs())) {
+      message.warning('시작 시각이 이미 지났어요. 지금 이후로 골라 주세요.');
+      return;
+    }
     reschedule.mutate(
       { id: camera.id, version: camera.version, startsAt: start.toISOString() },
       {
@@ -82,6 +107,12 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
         onError,
       },
     );
+  };
+
+  // 시작 시각은 지금 이후만 고를 수 있다(지난 시각이면 앞부분을 건너뛰고 재생된다)
+  const disabledPast = (d: Dayjs) => d.isBefore(dayjs(), 'day');
+  // 저장 직후에는 카메라 목록을 다시 받기 전이라 version이 낡을 수 있어, 한 작업이 끝날 때까지 다른 작업을 막는다
+  const busy = upload.isPending || reschedule.isPending || remove.isPending;
 
   return (
     <div style={{ marginBottom: 12 }}>
@@ -106,11 +137,12 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
               format={FULL}
               value={newStart}
               onChange={setNewStart}
+              disabledDate={disabledPast}
               placeholder="새 시작 시각"
             />
             <Button
               size="small"
-              disabled={!newStart}
+              disabled={!newStart || busy}
               loading={reschedule.isPending}
               onClick={() => newStart && submitReschedule(newStart)}
             >
@@ -118,6 +150,7 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
             </Button>
             <Button
               size="small"
+              disabled={busy}
               loading={reschedule.isPending}
               onClick={() => submitReschedule(dayjs().add(10, 'second'))}
             >
@@ -142,7 +175,7 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
                   )
                 }
               >
-                <Button size="small" danger loading={remove.isPending}>
+                <Button size="small" danger disabled={busy} loading={remove.isPending}>
                   지우기
                 </Button>
               </Popconfirm>
@@ -154,7 +187,7 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
       {showUpload && (
         <Space direction="vertical" size={6} style={{ width: '100%' }}>
           <Upload
-            accept="video/*,.mp4,.mov,.avi,.mkv"
+            accept={VIDEO_ACCEPT}
             maxCount={1}
             beforeUpload={(f) => {
               const err = checkUploadFileSize(f, settings?.maxUploadBytes, { label: '영상 파일' });
@@ -178,12 +211,13 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
               format={FULL}
               value={startsAt}
               onChange={setStartsAt}
+              disabledDate={disabledPast}
               placeholder={`시작 시각 (기본 ${defaultStart().format('HH:mm')})`}
             />
             <Button
               size="small"
               type="primary"
-              disabled={!file}
+              disabled={!file || busy}
               loading={upload.isPending}
               onClick={submitUpload}
             >

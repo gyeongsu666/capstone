@@ -8,7 +8,7 @@ import { useCameras } from '@/api/map';
 import { cameraLabel } from '@/api/view';
 import { CameraLayer, KakaoMap } from '@/map';
 import { statusColor } from '@/theme';
-import { checkUploadFileSize, formatUploadLimit } from '@/utils/uploadLimits';
+import { checkUploadFileSize, formatUploadLimit, VIDEO_ACCEPT } from '@/utils/uploadLimits';
 
 interface UploadValues {
   cameraId: string;
@@ -35,8 +35,13 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
   const fixed = cameras.filter((c) => c.source === 'fixed');
   const selected = fixed.find((c) => c.id === cameraId);
 
+  const uploading = upload.isPending;
+
+  // 폼 값은 창이 닫힐 때 Form의 clearOnDestroy로 비운다(다시 열면 새 initialValues가 들어간다).
+  // 예전처럼 resetFields()를 부르면 "이전에 열었을 때의 초깃값"이 남아 다른 카메라로 열어도 이전 카메라가 선택돼 있었다.
   const close = () => {
-    form.resetFields();
+    // 올리는 중에 닫으면 요청은 계속 가는데 결과·경고를 볼 수 없어 같은 영상을 다시 올리게 된다
+    if (uploading) return;
     upload.reset();
     onClose();
   };
@@ -48,10 +53,20 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
       onClose={close}
       width={440}
       destroyOnHidden
+      closable={!uploading}
+      maskClosable={!uploading}
+      keyboard={!uploading}
       footer={
         <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
-          <Button onClick={close}>취소</Button>
-          <Button type="primary" loading={upload.isPending} onClick={() => form.submit()}>
+          {uploading && (
+            <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginRight: 'auto' }}>
+              올리는 중이에요. 끝날 때까지 창을 닫지 마세요.
+            </span>
+          )}
+          <Button onClick={close} disabled={uploading}>
+            취소
+          </Button>
+          <Button type="primary" loading={uploading} onClick={() => form.submit()}>
             올리고 분석 시작
           </Button>
         </Space>
@@ -61,7 +76,10 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
         form={form}
         layout="vertical"
         requiredMark="optional"
-        initialValues={{ recordedAt: dayjs().startOf('hour'), cameraId: initialCameraId }}
+        clearOnDestroy
+        // 녹화 시작 시각은 기본값 없이 직접 고르게 한다. "지금 정각"을 기본으로 두면 고치지 않고 올려
+        // 장면 시각이 통째로 틀어지기 쉽다.
+        initialValues={{ cameraId: initialCameraId }}
         onFinish={(v) =>
           upload.mutate(
             {
@@ -124,7 +142,8 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
             <CameraLayer
               cameras={fixed}
               selectedCameraId={cameraId}
-              onSelect={(c) => form.setFieldValue('cameraId', c.id)}
+              // setFieldValue는 검사를 다시 하지 않아 "카메라를 고르세요." 문구가 남으므로 오류도 함께 지운다
+              onSelect={(c) => form.setFields([{ name: 'cameraId', value: c.id, errors: [] }])}
             />
           </KakaoMap>
         </div>
@@ -147,18 +166,29 @@ export function UploadDrawer({ open, onClose, initialCameraId }: UploadDrawerPro
           getValueFromEvent={(e: { file: File }) => e.file}
           extra={`최대 ${formatUploadLimit(settings?.maxUploadBytes)}`}
         >
-          <Upload accept="video/*" maxCount={1} beforeUpload={() => false} showUploadList={false}>
+          <Upload accept={VIDEO_ACCEPT} maxCount={1} beforeUpload={() => false} showUploadList={false}>
             <Button icon={<UploadOutlined />}>{file ? file.name : '파일 고르기'}</Button>
           </Upload>
         </Form.Item>
         <Form.Item
           name="recordedAt"
           label="녹화 시작 시각"
-          rules={[{ required: true, message: '녹화 시작 시각을 고르세요.' }]}
+          rules={[
+            { required: true, message: '녹화 시작 시각을 고르세요.' },
+            {
+              validator: (_, value: Dayjs | undefined) =>
+                value && value.isAfter(dayjs())
+                  ? Promise.reject(new Error('녹화 시작 시각이 지금보다 늦어요.'))
+                  : Promise.resolve(),
+            },
+          ]}
         >
           <DatePicker
             showTime={{ format: 'HH:mm:ss' }}
             format="YYYY-MM-DD HH:mm:ss"
+            placeholder="영상 첫 프레임이 찍힌 시각"
+            // 녹화 영상이므로 앞으로의 날짜는 고를 수 없다
+            disabledDate={(d) => d.isAfter(dayjs(), 'day')}
             style={{ width: '100%' }}
           />
         </Form.Item>

@@ -43,7 +43,15 @@ import { CaseManageMenu } from '@/pages/cases/manage/CaseManageMenu';
 import { findCamera, toRouteMap } from '@/pages/route-tracking/routeMap';
 import { areaLevelColor, statusColor } from '@/theme';
 import { requestNotificationPermission } from '@/utils/alertSignals';
-import { TIMELINE_STEP_MS, TIMELINE_STEPS, timelineSteps } from '@/utils/areaTimeline';
+import {
+  buildRouteFrames,
+  PLAYBACK_SPEEDS,
+  ROUTE_FRAME_MS,
+  TIMELINE_STEP_MS,
+  TIMELINE_STEPS,
+  timelineSteps,
+  type PlaybackSpeed,
+} from '@/utils/areaTimeline';
 import { formatSimilarity, formatTime, severityLabel } from '@/utils/format';
 
 const LEVEL_LABEL: Record<AreaLevelView, string> = { high: '높음', mid: '중간', low: '낮음' };
@@ -83,9 +91,23 @@ export function SearchAreaPage() {
   const { message } = App.useApp();
 
   const { data: caseView } = useCaseView(caseId);
-  // 재생 막대: null이면 '지금'(3분 자동 갱신), 숫자면 과거 시점 칸
+  const { data: route } = useRoute(caseId);
+  const { data: cameras = [] } = useCameras(caseId);
+  const routeMap = useMemo(() => toRouteMap(route, cameras), [route, cameras]);
+  const routeFrames = useMemo(() => buildRouteFrames(route, routeMap), [route, routeMap]);
+  const routeCount = routeFrames.length;
+  const totalTimelineSteps = routeCount + TIMELINE_STEPS;
+
+  // 재생 막대: null이면 '지금'(3분 자동 갱신), 0..routeCount-1은 확정 동선 그리기, routeCount..total-1은 과거 범위 칸
   const [rawStepIdx, setStepIdx] = useState<number | null>(null);
   const [rawPlaying, setAreaPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
+  const cyclePlaybackSpeed = () => {
+    setPlaybackSpeed((cur) => {
+      const idx = PLAYBACK_SPEEDS.indexOf(cur);
+      return PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
+    });
+  };
   // 재생·이동을 처음 할 때 기준 시각과 끝 시각을 고정한다(같은 시점을 다시 받지 않게)
   const [timeline, setTimeline] = useState<{ basis: string; endMs: number } | null>(null);
   const {
@@ -99,8 +121,11 @@ export function SearchAreaPage() {
   const tl = timeline && liveArea && timeline.basis === liveArea.basisObservedAt ? timeline : null;
   const stepIdx = tl ? rawStepIdx : null;
   const areaPlaying = !!tl && rawPlaying;
+  const inRoutePhase = stepIdx !== null && stepIdx >= 0 && stepIdx < routeCount;
+  const areaStepIdx = stepIdx !== null && stepIdx >= routeCount ? stepIdx - routeCount : null;
+  const activeAreaPriority = inRoutePhase ? 0 : areaStepIdx;
   const steps = useMemo(() => (tl ? timelineSteps(tl.basis, tl.endMs) : []), [tl]);
-  const pastAreas = useSearchAreasAt(caseId, steps, !!tl, stepIdx);
+  const pastAreas = useSearchAreasAt(caseId, steps, !!tl, activeAreaPriority);
   const loadedSteps = pastAreas.filter((q) => q.data).length;
   const startTimeline = () => {
     if (!tl && liveArea)
@@ -108,46 +133,75 @@ export function SearchAreaPage() {
   };
   // 고른 시점을 아직 못 받았으면 그 앞의 받아 둔 시점을 그대로 보여 준다(깜빡임 없음)
   const area =
-    stepIdx === null || stepIdx < 0
+    areaStepIdx === null
       ? liveArea
       : (pastAreas
-          .slice(0, stepIdx + 1)
+          .slice(0, areaStepIdx + 1)
           .reverse()
           .find((q) => q.data)?.data ?? liveArea);
-  // 재생: 다음 시점을 받았으면 넘어가고, 마지막 뒤에는 '지금'으로 돌아와 멈춘다
+  const displayedRouteMap = useMemo(() => {
+    if (!inRoutePhase || stepIdx === null) return routeMap;
+    const frame = routeFrames[stepIdx];
+    if (!frame) return routeMap;
+    return { stops: frame.stops, path: frame.path, pending: null };
+  }, [inRoutePhase, stepIdx, routeFrames, routeMap]);
+  // 재생: pastAreas 배열 참조가 바뀔 때마다 타이머가 취소되지 않도록 다음 칸 준비 여부(boolean)만 의존한다
+  const nextStepIdx = stepIdx === null || stepIdx < 0 ? 0 : stepIdx + 1;
+  const nextAreaIdx = nextStepIdx - routeCount;
+  const nextStepReady =
+    nextStepIdx < routeCount ||
+    nextStepIdx >= totalTimelineSteps ||
+    !!pastAreas[nextAreaIdx]?.data;
+  const nextStepFailed =
+    nextAreaIdx >= 0 && nextAreaIdx < TIMELINE_STEPS && !!pastAreas[nextAreaIdx]?.isError;
+
   useEffect(() => {
     if (!areaPlaying) return;
+    if (nextStepIdx < totalTimelineSteps && !nextStepReady && !nextStepFailed) {
+      return; // 다음 칸 데이터 도착 시 nextStepReady가 true로 바뀌며 즉시 재진입한다
+    }
+    const baseDelay = nextStepIdx <= routeCount ? ROUTE_FRAME_MS : TIMELINE_STEP_MS;
+    const delay = stepIdx === -1 ? 0 : Math.round(baseDelay / playbackSpeed);
     const t = setTimeout(() => {
-      const next = (stepIdx ?? -1) + 1;
-      if (next >= TIMELINE_STEPS) {
+      if (nextStepIdx >= totalTimelineSteps) {
         setStepIdx(null);
         setAreaPlaying(false);
-      } else if (pastAreas[next]?.data) {
-        setStepIdx(next);
+      } else {
+        setStepIdx(nextStepIdx);
       }
-    }, TIMELINE_STEP_MS);
+    }, delay);
     return () => clearTimeout(t);
-  }, [areaPlaying, stepIdx, pastAreas]);
+  }, [
+    areaPlaying,
+    stepIdx,
+    nextStepIdx,
+    routeCount,
+    totalTimelineSteps,
+    nextStepReady,
+    nextStepFailed,
+    playbackSpeed,
+  ]);
   const toggleAreaPlay = () => {
     if (areaPlaying) {
       setAreaPlaying(false);
       return;
     }
     startTimeline();
-    setStepIdx(null === stepIdx || stepIdx >= TIMELINE_STEPS - 1 ? -1 : stepIdx);
+    const restartFromStart = stepIdx === null || stepIdx >= totalTimelineSteps - 1;
+    if (restartFromStart) {
+      setStepIdx(routeCount > 0 || pastAreas[0]?.data ? 0 : -1);
+    }
     setAreaPlaying(true);
   };
   const moveTimeline = (i: number) => {
     setAreaPlaying(false);
-    if (i >= TIMELINE_STEPS) {
+    if (i >= totalTimelineSteps) {
       setStepIdx(null);
       return;
     }
     startTimeline();
     setStepIdx(i);
   };
-  const { data: route } = useRoute(caseId);
-  const { data: cameras = [] } = useCameras(caseId);
   const { data: zones = [] } = useDangerZones();
   const { data: watch } = useWatch(caseId);
   const { data: alerts = [] } = useAlerts(caseId);
@@ -176,7 +230,6 @@ export function SearchAreaPage() {
     [area],
   );
 
-  const routeMap = useMemo(() => toRouteMap(route, cameras), [route, cameras]);
   // 기준이 된 확정 장면(없으면 사건의 마지막 목격 위치·시각 기준)
   const basisScene = area?.basisDecisionId
     ? route?.scenes.find((s) => s.decisionId === area.basisDecisionId)?.scene
@@ -285,17 +338,20 @@ export function SearchAreaPage() {
               liveArea && (
                 <AreaTimeline
                   basisIso={tl?.basis ?? liveArea.basisObservedAt}
+                  routeFrames={routeFrames}
                   steps={
                     steps.length
                       ? steps
                       : timelineSteps(liveArea.basisObservedAt, new Date(liveArea.asOf).getTime())
                   }
-                  index={stepIdx === null || stepIdx < 0 ? TIMELINE_STEPS : stepIdx}
+                  index={stepIdx === null ? totalTimelineSteps : stepIdx < 0 ? 0 : stepIdx}
                   onIndex={moveTimeline}
                   playing={areaPlaying}
                   onTogglePlay={toggleAreaPlay}
                   loaded={loadedSteps}
                   started={!!tl}
+                  speed={playbackSpeed}
+                  onCycleSpeed={cyclePlaybackSpeed}
                 />
               )
             }
@@ -311,7 +367,7 @@ export function SearchAreaPage() {
               />
             }
           >
-            {layers.area && area && (
+            {layers.area && !inRoutePhase && area && (
               <SearchAreaLayer
                 levels={area.levels}
                 priorityZones={area.priorityZones}
@@ -319,7 +375,7 @@ export function SearchAreaPage() {
               />
             )}
             {layers.danger && <DangerZoneLayer zones={zones} />}
-            {layers.route && <RouteLayer route={routeMap} />}
+            {layers.route && <RouteLayer route={displayedRouteMap} />}
             {layers.camera && (
               <CameraLayer cameras={cameras} showSectors={false} absentCameraIds={absentIds} />
             )}

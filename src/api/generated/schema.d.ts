@@ -883,7 +883,7 @@ export interface paths {
         head?: never;
         /**
          * 계정 역할 변경
-         * @description 마지막 활성 관리자 강등 금지. 역할이 바뀌면 대상의 기존 세션 즉시 폐기.
+         * @description 마지막 활성 관리자 강등 금지. 역할이 바뀌면 대상의 기존 세션 즉시 폐기. 요청한 관리자 본인 계정은 대상으로 할 수 없음(SELF_ACCOUNT_PROTECTED, 마지막 관리자 검사 뒤에 확인).
          */
         patch: operations["change_user_role"];
         trace?: never;
@@ -899,7 +899,7 @@ export interface paths {
         put?: never;
         /**
          * 계정 비활성화
-         * @description 미종결 사건의 주 담당자는 비활성화 금지. 현재 최종 범위에는 주 담당자 이전 기능이 없어 사건 종료 또는 추후 기능 추가 필요. 세션 폐기, 과거 이력/담당 기록 유지.
+         * @description 미종결 사건의 주 담당자는 비활성화 금지. 현재 최종 범위에는 주 담당자 이전 기능이 없어 사건 종료 또는 추후 기능 추가 필요. 세션 폐기, 과거 이력/담당 기록 유지. 요청한 관리자 본인 계정은 대상으로 할 수 없음(SELF_ACCOUNT_PROTECTED, 마지막 관리자 검사 뒤에 확인).
          */
         post: operations["deactivate_user"];
         delete?: never;
@@ -919,7 +919,7 @@ export interface paths {
         put?: never;
         /**
          * 계정 비밀번호 초기화
-         * @description 임시 비밀번호 재발급, 최초 변경 강제, 모든 기존 세션 폐기. 비활성 계정 재활성화 기능은 별도 범위.
+         * @description 임시 비밀번호 재발급, 최초 변경 강제, 모든 기존 세션 폐기. 비활성 계정 재활성화 기능은 별도 범위. 요청한 관리자 본인 계정은 대상으로 할 수 없음(SELF_ACCOUNT_PROTECTED, 마지막 관리자 검사 뒤에 확인).
          */
         post: operations["reset_user_password"];
         delete?: never;
@@ -10624,7 +10624,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 오류: VERSION_CONFLICT, LAST_ADMIN_PROTECTED, USER_INACTIVE */
+            /** @description 오류: VERSION_CONFLICT, LAST_ADMIN_PROTECTED, USER_INACTIVE, SELF_ACCOUNT_PROTECTED */
             409: {
                 headers: {
                     "X-Request-ID"?: string;
@@ -10768,7 +10768,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 오류: VERSION_CONFLICT, LAST_ADMIN_PROTECTED, ACTIVE_CASE_OWNER */
+            /** @description 오류: VERSION_CONFLICT, LAST_ADMIN_PROTECTED, ACTIVE_CASE_OWNER, SELF_ACCOUNT_PROTECTED */
             409: {
                 headers: {
                     "X-Request-ID"?: string;
@@ -10914,7 +10914,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 오류: IDEMPOTENCY_KEY_REUSED, VERSION_CONFLICT, USER_INACTIVE */
+            /** @description 오류: IDEMPOTENCY_KEY_REUSED, VERSION_CONFLICT, USER_INACTIVE, SELF_ACCOUNT_PROTECTED */
             409: {
                 headers: {
                     "X-Request-ID"?: string;

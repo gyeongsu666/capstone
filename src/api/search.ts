@@ -78,21 +78,22 @@ export function useSearchAreasAt(
   priorityIndex: number | null = null,
 ) {
   const qc = useQueryClient();
-  let prefixLoaded = 0;
+  let prefixSettled = 0;
   for (const asOf of asOfs) {
-    if (qc.getQueryData([...queryKeys.search.area(caseId), asOf])) {
-      prefixLoaded += 1;
+    const st = qc.getQueryState([...queryKeys.search.area(caseId), asOf]);
+    if (st && (st.status === 'success' || st.status === 'error')) {
+      prefixSettled += 1;
     } else {
       break;
     }
   }
-  const activeLimit = prefixLoaded + TIMELINE_BATCH_SIZE;
+  const activeLimit = prefixSettled + TIMELINE_BATCH_SIZE;
   return useQueries({
     queries: asOfs.map((asOf, idx) => ({
       queryKey: [...queryKeys.search.area(caseId), asOf] as const,
       queryFn: () => getSearchArea(caseId, asOf),
       select: fromServerSearchArea,
-      enabled: enabled && (idx < activeLimit || idx === priorityIndex),
+      enabled: enabled && (idx < activeLimit || (priorityIndex !== null && idx === priorityIndex)),
       staleTime: Infinity,
       gcTime: 30 * 60_000,
       retry: 1,

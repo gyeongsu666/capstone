@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -240,6 +241,19 @@ export function useVideos(params: { status?: AnalysisStatusView; cameraId?: stri
         ? POLL_FAST_MS
         : false,
   });
+  // 목록은 지금 받은 영상 중에 분석 중인 것이 있을 때만 폴링한다. 상태·카메라로 걸러 보면(예: '완료')
+  // 표에 분석 중인 영상이 없어 폴링이 멈추고, 다른 영상 분석이 끝나도 표가 그대로 남는다.
+  // 따로 폴링하는 전체 현황(R7)의 상태별 개수가 바뀌면 목록도 다시 받아 카드 숫자와 표를 맞춘다.
+  const { data: stats } = useVideoStats();
+  const statsKey = stats ? `${stats.total}|${JSON.stringify(stats.byStatus)}` : null;
+  const lastStatsKey = useRef(statsKey);
+  const { refetch } = result;
+  useEffect(() => {
+    if (statsKey === null) return;
+    if (lastStatsKey.current !== null && lastStatsKey.current !== statsKey) void refetch();
+    lastStatsKey.current = statsKey;
+  }, [statsKey, refetch]);
+
   const items = result.data?.pages.flatMap((p) => p.items.map(fromServerVideo)) ?? [];
   return { ...result, items };
 }
@@ -362,6 +376,12 @@ export function useSettingsForm() {
 
 export type SettingsFormInput = Omit<SettingsFormView, 'updatedAt'>;
 
+/** 업로드 최대 크기 칸이 불러온 값 그대로인지(MB 반올림 값 비교) */
+const uploadLimitUnchanged = (v: SettingsFormInput) => {
+  const loaded = v.maxUploadBytes === null ? null : Math.round(v.maxUploadBytes / 1_000_000);
+  return (v.maxUploadMb ?? null) === loaded;
+};
+
 export function useSaveSettings() {
   const qc = useQueryClient();
   return useMutation({
@@ -389,9 +409,12 @@ export function useSaveSettings() {
               ? [v.areaLevelRatios.high, v.areaLevelRatios.mid, 1]
               : undefined,
           area_buffer_m: v.areaBufferM ?? undefined,
-          // A4: 비우면 null을 보내 용량 제한 없음으로 되돌린다
-          max_upload_bytes:
-            v.maxUploadMb === null || v.maxUploadMb === undefined
+          // A4: 비우면 null을 보내 용량 제한 없음으로 되돌린다.
+          // 화면은 MB로 반올림해 보여 주므로, 칸을 고치지 않았으면 보내지 않는다
+          // (예: 500 MiB = 524,288,000바이트가 다른 값만 저장해도 524,000,000바이트로 바뀌던 문제).
+          max_upload_bytes: uploadLimitUnchanged(v)
+            ? undefined
+            : v.maxUploadMb === null || v.maxUploadMb === undefined
               ? null
               : Math.round(v.maxUploadMb * 1_000_000),
           expected_version: v.version,
@@ -499,6 +522,7 @@ export interface AuditFilter {
   userId?: string;
   caseId?: string;
   action?: string;
+  result?: 'success' | 'failure';
 }
 
 /** 이용 기록(최신순, cursor "더 보기") */
@@ -509,6 +533,7 @@ export function useAuditLogs(f: AuditFilter) {
     user_id: f.userId ? idServer(f.userId) : undefined,
     case_id: f.caseId ? idServer(f.caseId) : undefined,
     action: f.action,
+    result: f.result,
   };
   const result = useInfiniteQuery({
     queryKey: queryKeys.admin.audit(query),

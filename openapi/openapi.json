@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.8.1",
+    "version": "1.8.2",
     "description": "LEFT(구 ReFind) API 계약 1.8.1. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을, 1.6.0은 모든 시간대 검색(direction=all)과 기준 장면 표시를, 1.7.0은 범위의 '길 정보 끝' 지점을, 1.8.0은 안 찍힌 카메라로 범위 좁히기를, 1.8.1은 카메라 시계 오차 여유(60초)를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
@@ -20373,7 +20373,7 @@
             ]
           },
           "409": {
-            "description": "오류: VERSION_CONFLICT, LAST_ADMIN_PROTECTED, USER_INACTIVE",
+            "description": "오류: VERSION_CONFLICT, LAST_ADMIN_PROTECTED, USER_INACTIVE, SELF_ACCOUNT_PROTECTED",
             "headers": {
               "X-Request-ID": {
                 "schema": {
@@ -20397,7 +20397,8 @@
             "x-error-codes": [
               "VERSION_CONFLICT",
               "LAST_ADMIN_PROTECTED",
-              "USER_INACTIVE"
+              "USER_INACTIVE",
+              "SELF_ACCOUNT_PROTECTED"
             ]
           }
         },
@@ -20406,7 +20407,7 @@
         ],
         "x-access-policy": "admin 전용.",
         "x-response-model": "User",
-        "description": "마지막 활성 관리자 강등 금지. 역할이 바뀌면 대상의 기존 세션 즉시 폐기.",
+        "description": "마지막 활성 관리자 강등 금지. 역할이 바뀌면 대상의 기존 세션 즉시 폐기. 요청한 관리자 본인 계정은 대상으로 할 수 없음(SELF_ACCOUNT_PROTECTED, 마지막 관리자 검사 뒤에 확인).",
         "requestBody": {
           "required": true,
           "content": {
@@ -20726,7 +20727,7 @@
             ]
           },
           "409": {
-            "description": "오류: VERSION_CONFLICT, LAST_ADMIN_PROTECTED, ACTIVE_CASE_OWNER",
+            "description": "오류: VERSION_CONFLICT, LAST_ADMIN_PROTECTED, ACTIVE_CASE_OWNER, SELF_ACCOUNT_PROTECTED",
             "headers": {
               "X-Request-ID": {
                 "schema": {
@@ -20750,7 +20751,8 @@
             "x-error-codes": [
               "VERSION_CONFLICT",
               "LAST_ADMIN_PROTECTED",
-              "ACTIVE_CASE_OWNER"
+              "ACTIVE_CASE_OWNER",
+              "SELF_ACCOUNT_PROTECTED"
             ]
           }
         },
@@ -20759,7 +20761,7 @@
         ],
         "x-access-policy": "admin 전용.",
         "x-response-model": "User",
-        "description": "미종결 사건의 주 담당자는 비활성화 금지. 현재 최종 범위에는 주 담당자 이전 기능이 없어 사건 종료 또는 추후 기능 추가 필요. 세션 폐기, 과거 이력/담당 기록 유지.",
+        "description": "미종결 사건의 주 담당자는 비활성화 금지. 현재 최종 범위에는 주 담당자 이전 기능이 없어 사건 종료 또는 추후 기능 추가 필요. 세션 폐기, 과거 이력/담당 기록 유지. 요청한 관리자 본인 계정은 대상으로 할 수 없음(SELF_ACCOUNT_PROTECTED, 마지막 관리자 검사 뒤에 확인).",
         "requestBody": {
           "required": true,
           "content": {
@@ -21089,7 +21091,7 @@
             ]
           },
           "409": {
-            "description": "오류: IDEMPOTENCY_KEY_REUSED, VERSION_CONFLICT, USER_INACTIVE",
+            "description": "오류: IDEMPOTENCY_KEY_REUSED, VERSION_CONFLICT, USER_INACTIVE, SELF_ACCOUNT_PROTECTED",
             "headers": {
               "X-Request-ID": {
                 "schema": {
@@ -21113,7 +21115,8 @@
             "x-error-codes": [
               "IDEMPOTENCY_KEY_REUSED",
               "VERSION_CONFLICT",
-              "USER_INACTIVE"
+              "USER_INACTIVE",
+              "SELF_ACCOUNT_PROTECTED"
             ]
           }
         },
@@ -21122,7 +21125,7 @@
         ],
         "x-access-policy": "admin 전용.",
         "x-response-model": "TemporaryPasswordResponse",
-        "description": "임시 비밀번호 재발급, 최초 변경 강제, 모든 기존 세션 폐기. 비활성 계정 재활성화 기능은 별도 범위.",
+        "description": "임시 비밀번호 재발급, 최초 변경 강제, 모든 기존 세션 폐기. 비활성 계정 재활성화 기능은 별도 범위. 요청한 관리자 본인 계정은 대상으로 할 수 없음(SELF_ACCOUNT_PROTECTED, 마지막 관리자 검사 뒤에 확인).",
         "requestBody": {
           "required": true,
           "content": {
@@ -32677,6 +32680,12 @@
       ],
       "description": "last admin protected. 각 API 설명과 입력 제약 참조."
     },
+    "SELF_ACCOUNT_PROTECTED": {
+      "http_statuses": [
+        409
+      ],
+      "description": "self account protected. 관리자 본인 계정의 역할 변경·비활성화·비밀번호 초기화 금지(본인 비밀번호는 POST /api/auth/password)."
+    },
     "ACTIVE_CASE_OWNER": {
       "http_statuses": [
         409
@@ -32898,6 +32907,13 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.8.2",
+      "date": "2026-12-08",
+      "changes": [
+        "PATCH /api/users/{user_id}/role, POST /api/users/{user_id}/deactivate, POST /api/users/{user_id}/password-reset: 요청한 관리자 본인 계정이면 409 SELF_ACCOUNT_PROTECTED(마지막 관리자 검사 뒤). 스키마 모양은 그대로"
+      ]
+    },
     {
       "version": "1.8.1",
       "date": "2026-12-05",

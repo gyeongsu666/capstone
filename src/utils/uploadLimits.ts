@@ -25,3 +25,8 @@ export function checkUploadFileSize(
   const actual = (file.size / unit).toFixed(1);
   return `${label} 크기가 너무 커요(${actual} ${unitLabel}). 최대 ${formatUploadLimit(maxBytes, opts.binary)}까지 올릴 수 있어요.`;
 }
+
+/**
+ * 영상 파일 선택 창의 accept. `video/*`만 두면 운영체제에 따라 .mkv·.avi에 MIME이 없어 목록에서 빠진다.
+ */
+export const VIDEO_ACCEPT = 'video/*,.mp4,.mov,.avi,.mkv';

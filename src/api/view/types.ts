@@ -371,6 +371,8 @@ export interface RouteSceneView {
 export interface RouteView {
   scenes: RouteSceneView[];
   path: LatLngView[];
+  /** 확정 장면 i → i+1 사이의 구간별 경로선(타임라인 동선 순차 재생용) */
+  segmentPaths?: LatLngView[][];
   /** 다음 구간 확인 대기 후보 */
   pending: (CandidateView & { cameraId: string }) | null;
 }
@@ -520,7 +522,8 @@ export interface UserView {
 export interface AuditLogView {
   id: string;
   at: string;
-  userName: string;
+  /** 행동한 사용자 이름. null이면 사용자 없음(시스템 작업, 또는 없는 아이디로 로그인 시도) */
+  userName: string | null;
   /** 서버 action 문자열(알려진 값이면 라벨을 붙인다) */
   action: string;
   caseId: string | null;
@@ -566,6 +569,8 @@ export interface SettingsFormView {
   areaLevelRatios: { high: number | null; mid: number | null };
   areaBufferM: number | null;
   maxUploadMb: number | null;
+  /** 서버에 저장된 원래 바이트 값. 화면은 MB로 반올림해 보여 주므로, 칸을 안 고쳤으면 이 값을 건드리지 않는다 */
+  maxUploadBytes: number | null;
   version: number;
   updatedAt: string;
 }

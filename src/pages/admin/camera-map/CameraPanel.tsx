@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   App,
@@ -54,15 +54,16 @@ export function CameraPanel({
   const direction = Form.useWatch('directionDeg', form);
   const fov = Form.useWatch('fovDeg', form);
 
-  useEffect(() => {
-    form.setFieldsValue({
-      // 코드 없이 이름만 있는 카메라는 코드 칸을 비운다(저장 때 이름이 두 번 붙지 않게)
-      code: camera && camera.code !== camera.name ? camera.code : '',
-      name: camera?.name ?? '',
-      directionDeg: camera?.directionDeg ?? 0,
-      fovDeg: camera?.fovDeg ?? 90,
-    });
-  }, [camera, form]);
+  // 폼 초깃값은 패널을 열 때 한 번만 정한다(패널은 카메라 id마다 key로 새로 만든다).
+  // 목록을 다시 불러오면(영상 현황 폴링·영상 업로드) camera 객체가 새로 바뀌는데,
+  // 그때마다 폼을 덮어쓰면 저장 전 입력이 사라진다.
+  const [initialValues] = useState<FormValues>(() => ({
+    // 코드 없이 이름만 있는 카메라는 코드 칸을 비운다(저장 때 이름이 두 번 붙지 않게)
+    code: camera && camera.code !== camera.name ? camera.code : '',
+    name: camera?.name ?? '',
+    directionDeg: camera?.directionDeg ?? 0,
+    fovDeg: camera?.fovDeg ?? 90,
+  }));
 
   useEffect(() => {
     if (typeof direction === 'number' && typeof fov === 'number')
@@ -122,6 +123,7 @@ export function CameraPanel({
         form={form}
         layout="horizontal"
         labelCol={{ span: 6 }}
+        initialValues={initialValues}
         onFinish={submit}
         size="small"
       >
@@ -166,7 +168,7 @@ export function CameraPanel({
             tooltip={{ formatter: (v) => `${v}°` }}
           />
         </Form.Item>
-        <Form.Item name="fovDeg" label="화각">
+        <Form.Item name="fovDeg" label="화각" rules={[{ required: true, message: '화각을 입력하세요' }]}>
           <InputNumber min={10} max={180} suffix="°" style={{ width: 110 }} />
         </Form.Item>
         {!isNew && <CameraVideos cameraId={camera.cameraId ?? camera.id} />}

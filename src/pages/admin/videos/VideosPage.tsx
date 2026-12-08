@@ -70,8 +70,15 @@ export function VideosPage() {
   const serverCameraId = selectedCamera
     ? (selectedCamera.cameraId ?? selectedCamera.id)
     : undefined;
-  const { items, isLoading, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage } =
-    useVideos({ status, cameraId: serverCameraId });
+  const {
+    items,
+    isLoading,
+    isFetching,
+    isFetchingNextPage,
+    isPlaceholderData,
+    hasNextPage,
+    fetchNextPage,
+  } = useVideos({ status, cameraId: serverCameraId });
   const retry = useRetryVideo();
   const remove = useDeleteVideo();
   // 상태 카드·지도: 전체 녹화 영상 현황(R7). 목록 필터와 상관없는 전체 집계
@@ -317,7 +324,12 @@ export function VideosPage() {
               rowKey="id"
               columns={columns}
               dataSource={items}
-              loading={isLoading || (isFetching && !isFetchingNextPage && !items.length)}
+              // 필터를 바꾸면 새 목록이 올 때까지 이전 조건의 표가 남으므로(keepPreviousData) 로딩으로 표시한다
+              loading={
+                isLoading ||
+                isPlaceholderData ||
+                (isFetching && !isFetchingNextPage && !items.length)
+              }
               rowClassName={(v) =>
                 [
                   v.status === 'failed' ? 'video-row-failed' : '',

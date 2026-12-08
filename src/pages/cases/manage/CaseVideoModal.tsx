@@ -26,7 +26,7 @@ import type { CaseView, LatLngView } from '@/api/view';
 import { AnalysisStatusBadge } from '@/components/StatusBadge';
 import { LocationPicker } from '@/map/LocationPicker';
 import { formatDateTime } from '@/utils/format';
-import { checkUploadFileSize, formatUploadLimit } from '@/utils/uploadLimits';
+import { checkUploadFileSize, formatUploadLimit, VIDEO_ACCEPT } from '@/utils/uploadLimits';
 
 interface FormValues {
   file: File;
@@ -149,7 +149,7 @@ export function CaseVideoModal({
           getValueFromEvent={(e: { file: File }) => e.file}
           extra={`최대 ${formatUploadLimit(settings?.maxUploadBytes)}`}
         >
-          <Upload accept="video/*" maxCount={1} beforeUpload={() => false} showUploadList={false}>
+          <Upload accept={VIDEO_ACCEPT} maxCount={1} beforeUpload={() => false} showUploadList={false}>
             <Button icon={<UploadOutlined />}>{file ? file.name : '파일 고르기'}</Button>
           </Upload>
         </Form.Item>

@@ -134,6 +134,7 @@ export const fromServerSettingsForm = (s: ServerSystemSettings): SettingsFormVie
     areaLevelRatios: { high, mid },
     areaBufferM: s.area_buffer_m,
     maxUploadMb: s.max_upload_bytes === null ? null : Math.round(s.max_upload_bytes / 1_000_000),
+    maxUploadBytes: s.max_upload_bytes,
     version: s.version,
     updatedAt: s.updated_at,
   };
@@ -487,6 +488,7 @@ export function toRoute(
     .sort((a, b) => a.scene.startAt.localeCompare(b.scene.startAt))
     .map((x, i) => ({ ...x, order: i + 1 }));
   const path: LatLngView[] = [];
+  const segmentPaths: LatLngView[][] = [];
   const pushPoint = (pt: LatLngView) => {
     const prev = path[path.length - 1];
     if (!prev || prev.lat !== pt.lat || prev.lng !== pt.lng) path.push(pt);
@@ -499,12 +501,19 @@ export function toRoute(
     }
     const seg = route.segments[i - 1];
     if (seg?.geometry) {
-      lineView(seg.geometry).forEach(pushPoint);
+      const pts = lineView(seg.geometry);
+      segmentPaths.push(pts);
+      pts.forEach(pushPoint);
     } else if (seg?.reason_code !== 'SAME_CAMERA') {
-      pushPoint(pointView(s.location));
+      const fromPt = pointView(route.scenes[i - 1].location);
+      const toPt = pointView(s.location);
+      segmentPaths.push([fromPt, toPt]);
+      pushPoint(toPt);
+    } else {
+      segmentPaths.push([pointView(s.location)]);
     }
   });
-  return { scenes, path, pending: null };
+  return { scenes, path, segmentPaths, pending: null };
 }
 
 /** 사건 응답의 기준 대상·검색 조건 → 질의 바 */
@@ -698,7 +707,8 @@ export const fromServerVideoStats = (s: ServerVideoStats): VideoStatsView => ({
 export const fromServerAudit = (l: S['AuditEntry']): AuditLogView => ({
   id: l.log_id,
   at: l.occurred_at,
-  userName: l.actor_name ?? '(시스템)',
+  // 없는 아이디로 로그인에 실패해도 사용자가 비어 있어서, 여기서 '(시스템)'으로 바꾸지 않고 화면이 행동을 보고 정한다
+  userName: l.actor_name ?? null,
   action: l.action,
   caseId: l.case_id === null ? null : idView(l.case_id),
   target: l.resource_id ? `${l.resource_type} ${l.resource_id}` : l.resource_type,

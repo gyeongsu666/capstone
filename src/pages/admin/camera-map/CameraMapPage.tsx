@@ -51,7 +51,7 @@ type CameraEdit = { mode: 'none' } | { mode: 'new' } | { mode: 'edit'; camera: C
 export function CameraMapPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
-  const { data: rawCameras = [] } = useCameras();
+  const { data: rawCameras = [], isPending: camerasPending } = useCameras();
   // 서버 카메라에는 영상 정보가 없어서 전체 영상 현황(R7)으로 "분석 전(회색)"과 영상 수를 채운다
   const { data: videoStats } = useVideoStats();
   const cameras = useMemo(
@@ -64,7 +64,7 @@ export function CameraMapPage() {
   );
 
   const { data: zones = [] } = useDangerZones();
-  const { data: edges = [] } = useWalkEdges();
+  const { data: edges = [], isPending: edgesPending } = useWalkEdges();
   const { layers, toggle } = useLayerToggle<LayerKey>({
     camera: true,
     trees: true,
@@ -84,7 +84,16 @@ export function CameraMapPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // 입력칸·선택 상자·확인 창에서 누른 Esc는 그쪽을 닫는 용도라 그리던 초안을 지우지 않는다
+      const target = e.target instanceof Element ? e.target : null;
+      if (
+        target?.closest(
+          'input, textarea, select, [contenteditable="true"], [role="combobox"], .ant-popover, .ant-modal, .ant-select-dropdown',
+        )
+      ) {
+        return;
+      }
       if (edgeDraft) {
         setEdgeDraft(null);
         return;
@@ -115,10 +124,12 @@ export function CameraMapPage() {
     [cameras],
   );
   const draftEdgePath = useMemo(() => edgeDraftFullPath(edgeDraft), [edgeDraft]);
-  const fitTo = useMemo(
-    () => [...cameras.map((c) => c.location), ...edges.flatMap((e) => e.path)],
-    [cameras, edges],
-  );
+  // 처음 카메라·경로가 모두 들어왔을 때 한 번만 화면을 맞춘다.
+  // 카메라 등록·이동·삭제나 경로 재계산 뒤 목록이 바뀔 때마다 다시 맞추면 작업 중인 시점이 전체 보기로 튄다.
+  const [fitTo, setFitTo] = useState<LatLngView[] | undefined>(undefined);
+  if (fitTo === undefined && !camerasPending && !edgesPending) {
+    setFitTo([...rawCameras.map((c) => c.location), ...edges.flatMap((e) => e.path)]);
+  }
   const draftPolygon = useMemo(() => draftToPolygon(zoneDraft), [zoneDraft]);
   // 고르는 순간의 값이 아니라 최신 목록의 값을 쓴다(시연용 영상을 올리면 버전·영상 정보가 바뀐다)
   const editingCamera =
