@@ -6,8 +6,10 @@ DB에는 MEDIA_ROOT 기준 상대 경로만 저장한다(서버를 옮겨도 경
 """
 import hashlib
 import json
+import logging
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +18,8 @@ from fastapi.responses import FileResponse
 
 from app.config import get_settings
 from app.errors import ApiError
+
+logger = logging.getLogger(__name__)
 
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
 VIDEO_FORMATS = {"mov,mp4,m4a,3gp,3g2,mj2", "avi", "matroska,webm"}
@@ -82,13 +86,23 @@ def remove_quietly(rel: str | None) -> None:
     if not rel:
         return
     try:
+        root = media_root()
         p = abs_path(rel)
+        if p == root:
+            logger.warning("Refusing to remove MEDIA_ROOT itself (rel=%r)", rel)
+            return
         if p.is_dir():
-            shutil.rmtree(p, ignore_errors=True)
+            def _log_err(_func, path, exc):
+                logger.warning("Failed to remove media path %s: %s", path, exc)
+
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(p, onexc=_log_err)
+            else:
+                shutil.rmtree(p, onerror=lambda fn, path, exc_info: _log_err(fn, path, exc_info[1]))
         else:
             p.unlink(missing_ok=True)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("remove_quietly failed for rel=%r: %s", rel, e)
 
 
 @dataclass

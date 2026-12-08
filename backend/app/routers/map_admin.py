@@ -10,7 +10,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app import schemas_gen as S
-from app.auth import AuthContext, can_access_case, require_admin, require_user, utcnow
+from app.auth import CASE_NOT_FOUND, AuthContext, can_access_case, require_admin, require_user, utcnow
 from app.common import (
     CursorParam,
     Idempotency,
@@ -28,9 +28,11 @@ from app.geo import as_geojson, endpoints_match, linestring_ewkt, lon_lat, parse
 from app.media import VIDEO_EXTS, abs_path, file_response, probe_video, rel_path, remove_quietly, store_upload
 from app.models import (
     Camera, Case, Decision, HazardZone, Node, RouteEdge, SystemSettings, Task, Tracklet, Video, WatchAlert,
+    WatchCoverage,
 )
 from app.queue import new_task, publish, task_accepted
 from app.serializers import dump
+from app.task_stale import best_effort_revoke, is_task_stale
 from app import tracking_common
 
 router = APIRouter()
@@ -165,7 +167,7 @@ def list_cameras(
     stmt = camera_select()
     if case_id is not None:
         if not can_access_case(db, auth, case_id):
-            raise ApiError(404, "RESOURCE_NOT_FOUND", "사건을 찾을 수 없거나 접근 권한이 없습니다.")
+            raise ApiError(404, "RESOURCE_NOT_FOUND", CASE_NOT_FOUND)
         stmt = stmt.where(or_(Node.scope == "global", Node.case_id == case_id))
     else:
         stmt = stmt.where(Node.scope == "global")
@@ -274,6 +276,7 @@ def delete_camera(node_id: int, request: Request, auth: AuthContext = Depends(re
         db.scalar(select(func.count()).select_from(Case).where(Case.origin_node_id == node.id)),
         db.scalar(select(func.count()).select_from(Decision).where(Decision.camera_id == node.id)),
         db.scalar(select(func.count()).select_from(WatchAlert).where(WatchAlert.camera_id == node.id)),
+        db.scalar(select(func.count()).select_from(WatchCoverage).where(WatchCoverage.camera_id == node.id)),
         neighbours,
     ])
     if refs:
@@ -303,14 +306,14 @@ def _check_live_start(starts_at: datetime) -> datetime:
     return starts_at
 
 
-def _make_live_file(db: Session, node_id: int, upload: UploadFile) -> tuple[str, float]:
-    """올린 영상을 브라우저·감시 워커가 같이 쓰는 H.264 MP4로 바꾼다. (상대 경로, 길이 초)."""
+def _make_live_file(node_id: int, upload: UploadFile, max_upload_bytes: int) -> tuple[str, float]:
+    """올린 영상을 브라우저·감시 워커가 같이 쓰는 H.264 MP4로 바꾼다(DB 트랜잭션 밖에서 실행). (상대 경로, 길이 초)."""
     from app.analysis import AnalysisError, transcode
 
     ext = Path(upload.filename or "").suffix.lower()
     if ext not in VIDEO_EXTS:
         raise ApiError(422, "UNSUPPORTED_VIDEO_FORMAT", "지원하지 않는 영상 형식이에요(mp4·mov·avi·mkv).")
-    stored = store_upload(upload, f"live/{node_id}/{uuid4().hex}.upload{ext}", db.get(SystemSettings, 1).max_upload_bytes)
+    stored = store_upload(upload, f"live/{node_id}/{uuid4().hex}.upload{ext}", max_upload_bytes)
     out = abs_path(f"live/{node_id}/{uuid4().hex}.mp4")
     try:
         probe_video(abs_path(stored.rel))
@@ -348,8 +351,11 @@ def put_live_video(
 ):
     """영상을 starts_at부터 실시간 카메라처럼 재생한다. 그 전에는 대기, 끝나면 멈춘다(반복 없음). 시연용."""
     _check_live_start(starts_at)
-    _live_camera(db, node_id)
-    path, duration = _make_live_file(db, node_id, file)  # 변환은 잠금 없이(몇 초 걸릴 수 있다)
+    node, _ = _live_camera(db, node_id)
+    check_version(node.version, expected_version)
+    max_upload_bytes = db.get(SystemSettings, 1).max_upload_bytes
+    db.rollback()  # 파일 저장·ffmpeg 변환 동안 DB 트랜잭션과 연결을 점유하지 않는다
+    path, duration = _make_live_file(node_id, file, max_upload_bytes)  # 변환은 잠금·트랜잭션 없이 수행
     try:
         node, cam = _live_camera(db, node_id, for_update=True)
         check_version(node.version, expected_version)
@@ -398,9 +404,28 @@ def stream_live_video(node_id: int, _: AuthContext = Depends(require_user), db: 
 
 
 # ---------------------------------------------------------------- 도보 경로
+STALE_WALK_TASK = timedelta(minutes=10)
+
+
 def _walk_task_running(db: Session) -> bool:
-    return db.scalar(select(func.count()).select_from(Task).where(
-        Task.kind == "walk_graph_recalculation", Task.status.in_(("queued", "running")))) > 0
+    """실행 중인 도보 재계산 작업 확인. 심박이 끊긴 running 또는 고립된 queued 작업만 자동 failed로 정리한다."""
+    now = utcnow()
+    active = db.scalars(
+        select(Task).where(Task.kind == "walk_graph_recalculation", Task.status.in_(("queued", "running")))
+    ).all()
+    alive = False
+    for t in active:
+        if is_task_stale(db, t, now=now, running_timeout=STALE_WALK_TASK):
+            t.status, t.stage, t.updated_at = "failed", "failed", now
+            t.error = {
+                "code": "TASK_STALE_TIMEOUT",
+                "message": "도보 경로 계산 작업이 오래 멈춰 실패로 전환했어요. 다시 시도해 주세요.",
+                "retryable": True,
+            }
+            best_effort_revoke(t.id)
+        else:
+            alive = True
+    return alive
 
 
 @router.get("/api/walk-graph", response_model=S.WalkEdgePage, tags=["관리자·도보 경로"], summary="도보 경로 구간·우회 의심 조회")
@@ -482,8 +507,7 @@ def patch_walk_edge(edge_id: int, body: S.WalkEdgePatch, request: Request, auth:
         if edge.distance_m is None or edge.duration_s is None or edge.path is None:
             raise ApiError(422, "VALIDATION_ERROR", "수동 보정에는 거리·시간·경로선이 모두 있어야 해요.")
         edge.source, edge.status, edge.error_code = "manual", "ok", None
-        if edge.straight_distance_m:
-            edge.suspected_detour = edge.distance_m / edge.straight_distance_m > 1.8
+        edge.suspected_detour = False
     edge.version, edge.updated_at = edge.version + 1, utcnow()
     record_audit(db, request, auth.user, "WALK_EDGE_UPDATE", "route_edge", edge.id,
                  changed_fields=sorted(k for k in data if k != "expected_version"))
@@ -582,7 +606,7 @@ def get_map(
     cams_stmt = camera_select()
     if case_id is not None:
         if not can_access_case(db, auth, case_id):
-            raise ApiError(404, "RESOURCE_NOT_FOUND", "사건을 찾을 수 없거나 접근 권한이 없습니다.")
+            raise ApiError(404, "RESOURCE_NOT_FOUND", CASE_NOT_FOUND)
         cams_stmt = cams_stmt.where(or_(Node.scope == "global", Node.case_id == case_id))
     else:
         cams_stmt = cams_stmt.where(Node.scope == "global")

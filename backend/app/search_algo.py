@@ -17,6 +17,8 @@ D 경로 일관성: 기준 장면의 이탈 노드·후보의 진입 노드(앞�
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+from app.walkgraph import Graph, first_road_branch_node, path_matches_direction, path_nodes
+
 ROUTE_MISMATCH_PENALTY = 0.05
 TIME_REVIEW_PENALTY = 0.02
 CLOCK_TOLERANCE_S = 60.0  # 카메라 시계 오차 여유. 최소 이동 시간보다 이만큼 덜 걸려도 빼지 않고 '시간 확인 필요'로 둔다
@@ -70,10 +72,40 @@ def minutes(seconds: float) -> str:
     return (text[:-2] if text.endswith(".0") else text) + "분"
 
 
-def route_consistency(anchor: Anchor, path: list[int] | None, row: CandidateRow) -> bool | None:
-    """최단 경로(기준 노드 → 후보 카메라) 위에 진입·이탈 노드가 있는지. 판단할 정보가 없으면 None."""
+def route_consistency(
+    anchor: Anchor,
+    path: list[int] | None,
+    row: CandidateRow,
+    *,
+    graph: Graph | None = None,
+    ref_branch: int | None = None,
+) -> bool | None:
+    """최단 경로(기준 노드 → 후보 카메라) 위에 진입·이탈 노드가 있는지. 판단할 정보가 없으면 None.
+    길 지도 방식(road_mode)에서는 출발·도착 직후 도로 분기/진행 방향으로 판정한다."""
     if not path or len(path) < 2:
         return None
+    if graph is not None and graph.road_mode:
+        checks: list[bool] = []
+        if anchor.direction == "forward":
+            if anchor.exit_node_id is not None:
+                res = path_matches_direction(graph, path, anchor.exit_node_id, ref_branch=ref_branch, from_end=False)
+                if res is not None:
+                    checks.append(res)
+            if row.entry_node_id is not None:
+                res = path_matches_direction(graph, path, row.entry_node_id, from_end=True)
+                if res is not None:
+                    checks.append(res)
+        else:
+            if row.exit_node_id is not None:
+                res = path_matches_direction(graph, path, row.exit_node_id, from_end=True)
+                if res is not None:
+                    checks.append(res)
+            if anchor.entry_node_id is not None:
+                res = path_matches_direction(graph, path, anchor.entry_node_id, ref_branch=ref_branch, from_end=False)
+                if res is not None:
+                    checks.append(res)
+        return all(checks) if checks else None
+
     on_path = set(path[:-1]) if anchor.direction == "forward" else set(path[1:])
     checks = []
     if anchor.direction == "forward":
@@ -100,10 +132,21 @@ def evaluate(
     max_speed_mps: float,
     threshold: float,
     out_of_filter_threshold: float | None,
+    graph: Graph | None = None,
+    prev: dict[int, int | None] | None = None,
+    max_candidates: int | None = None,
 ) -> list[Scored]:
-    """후보를 판정·필터링하고 동선 순서로 정렬한다."""
+    """후보를 판정·필터링하고(필요 시 점수 상위 max_candidates 선별) 동선 순서로 정렬한다."""
     out: list[Scored] = []
     whole = anchor.direction == "all"
+    exit_ref_branch: int | None = None
+    entry_ref_branch: int | None = None
+    if graph is not None and graph.road_mode and prev is not None:
+        if anchor.exit_node_id is not None:
+            exit_ref_branch = first_road_branch_node(graph, path_nodes(prev, anchor.exit_node_id))
+        if anchor.entry_node_id is not None:
+            entry_ref_branch = first_road_branch_node(graph, path_nodes(prev, anchor.entry_node_id))
+
     for row in rows:
         if row.similarity < threshold:
             continue
@@ -115,31 +158,34 @@ def evaluate(
             continue
         side = anchor
         if whole:
-            # 기준 뒤 장면은 앞으로, 앞 장면은 뒤로 따진다. 기준과 시간이 겹치면 가용 시간 0(다른 카메라면 시간 확인 필요)
+            # 기준 뒤 장면은 앞으로, 앞 장면은 뒤로 따진다. 기준과 시간이 겹치면 겹침 정도(음수~0초)로 일관 평가
+            anchor_start = anchor.start_time or anchor.time
             if row.start_at >= anchor.time:
                 side = replace(anchor, direction="forward")
-            elif row.end_at <= (anchor.start_time or anchor.time):
-                side = replace(anchor, direction="backward", time=anchor.start_time or anchor.time)
+            elif row.end_at <= anchor_start:
+                side = replace(anchor, direction="backward", time=anchor_start)
             else:
-                side = replace(anchor, direction="forward", time=row.start_at)
+                side = replace(anchor, direction="forward")
         if side.direction == "forward":
             available = (row.start_at - side.time).total_seconds()
         else:
             available = (side.time - row.end_at).total_seconds()
-        if available < 0:
-            continue  # 반대 방향 시간대
+        # A7: 방향 무관하게 60초 시계 오차 여유(-CLOCK_TOLERANCE_S ~ 0)까지 검토 허용, 그 밖은 반대 시간대로 제외
+        if available < -CLOCK_TOLERANCE_S:
+            continue
         d = dist.get(row.camera_id)
         if d is None:
             feasible, min_travel = None, None
         else:
             min_travel = (d + anchor.extra_m) / max_speed_mps
-            feasible = available >= min_travel
-        clock = feasible is False and available + CLOCK_TOLERANCE_S >= min_travel  # 시계 오차 여유 안
+            feasible = available >= 0 and available >= min_travel
+        clock = feasible is False and (available + CLOCK_TOLERANCE_S >= min_travel)  # 시계 오차 여유 안
         if feasible is False and not clock:
             limit = None if out_of_filter_threshold is None else max(threshold, out_of_filter_threshold)
             if limit is None or row.similarity < limit:
                 continue
-        consistent = route_consistency(side, paths.get(row.camera_id), row)
+        ref_branch = exit_ref_branch if side.direction == "forward" else entry_ref_branch
+        consistent = route_consistency(side, paths.get(row.camera_id), row, graph=graph, ref_branch=ref_branch)
 
         codes = ["APPEARANCE_MATCH"]
         before = side.direction == "backward"
@@ -149,8 +195,13 @@ def evaluate(
                     else f"도보 최소 {minutes(min_travel)}, {minutes(available)} 뒤 나타남")
         elif feasible is False:
             codes.append("TIME_REVIEW_REQUIRED")
-            text = (f"도보 최소 {minutes(min_travel)}인데 기준 {minutes(available)} 전(시간 확인 필요)" if before
-                    else f"도보 최소 {minutes(min_travel)}인데 {minutes(available)} 만에 나타남(시간 확인 필요)")
+            if available < 0:
+                text = (f"도보 최소 {minutes(min_travel)}인데 기준보다 {minutes(abs(available))} 늦게 끝남(시간 확인 필요)"
+                        if before else
+                        f"도보 최소 {minutes(min_travel)}인데 기준보다 {minutes(abs(available))} 앞서 나타남(시간 확인 필요)")
+            else:
+                text = (f"도보 최소 {minutes(min_travel)}인데 기준 {minutes(available)} 전(시간 확인 필요)" if before
+                        else f"도보 최소 {minutes(min_travel)}인데 {minutes(available)} 만에 나타남(시간 확인 필요)")
             if clock:
                 text += f" · {minutes(min_travel - available)} 차이라 카메라 시계 오차일 수 있음"
         else:
@@ -165,6 +216,12 @@ def evaluate(
             - (TIME_REVIEW_PENALTY if feasible is False else 0)
         out.append(Scored(row, feasible, None if min_travel is None else round(min_travel, 1), round(available, 1),
                           consistent, codes, text, score))
+
+    # A8: max_candidates 절단은 시간순 정렬 전에 점수(유사도) 상위 N건을 먼저 선별(기준 장면 우선 유지)
+    if max_candidates is not None and len(out) > max_candidates:
+        out.sort(key=lambda s: (not s.is_query_scene, -s.score, -s.row.similarity, s.row.start_at, s.row.tracklet_id))
+        out = out[:max_candidates]
+
     if whole:  # 모든 시간대: 장면 시작 시각 순 → 확정해 나가면 동선 진행 방향이 그대로 그려진다
         out.sort(key=lambda s: (s.row.start_at, -s.score, s.row.tracklet_id))
     else:  # 앞으로: 기준 뒤 먼저 나타난 장면부터 / 뒤로: 기준 바로 앞 장면부터(available_s가 작은 순)

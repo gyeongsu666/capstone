@@ -119,7 +119,7 @@ class Camera(Base):
     edge_node_map: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     stream_url: Mapped[str | None] = mapped_column(Text)
     # 시연용 실시간 영상(마이그레이션 0003): 올린 영상을 live_starts_at부터 실시간처럼 재생해 감시한다.
-    # 세 값은 함께 있거나 함께 없다(CHECK는 0003 SQL에 있다)
+    # 세 값은 함께 있거나 함께 없다
     live_video_path: Mapped[str | None] = mapped_column(Text)
     live_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     live_duration_s: Mapped[float | None] = mapped_column(Float(53))
@@ -127,6 +127,11 @@ class Camera(Base):
         CheckConstraint("heading_deg >= 0 AND heading_deg < 360", name="cameras_heading_check"),
         CheckConstraint("fov_deg > 0 AND fov_deg <= 360", name="cameras_fov_check"),
         CheckConstraint("jsonb_typeof(edge_node_map)='object'", name="cameras_edge_map_check"),
+        CheckConstraint(
+            "(live_video_path IS NULL AND live_starts_at IS NULL AND live_duration_s IS NULL) "
+            "OR (live_video_path IS NOT NULL AND live_starts_at IS NOT NULL AND live_duration_s > 0)",
+            name="cameras_live_video_check",
+        ),
     )
 
 
@@ -140,6 +145,11 @@ class RoadNode(Base):
     lat: Mapped[float] = mapped_column(Float(53), nullable=False)
     source: Mapped[str] = mapped_column(String(10), nullable=False, server_default="osm")
     created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (
+        CheckConstraint("source IN ('osm','manual')", name="road_nodes_source_check"),
+        CheckConstraint("lon >= -180 AND lon <= 180", name="road_nodes_lon_check"),
+        CheckConstraint("lat >= -90 AND lat <= 90", name="road_nodes_lat_check"),
+    )
 
 
 class RoadEdge(Base):
@@ -156,6 +166,13 @@ class RoadEdge(Base):
     coords: Mapped[list] = mapped_column(JSONB, nullable=False)
     source: Mapped[str] = mapped_column(String(10), nullable=False, server_default="osm")
     created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (
+        CheckConstraint("source IN ('osm','manual')", name="road_edges_source_check"),
+        CheckConstraint("distance_m >= 0", name="road_edges_distance_check"),
+        CheckConstraint("jsonb_typeof(coords) = 'array' AND jsonb_array_length(coords) >= 2", name="road_edges_coords_check"),
+        Index("road_edges_from_idx", "from_road_node_id"),
+        Index("road_edges_to_idx", "to_road_node_id"),
+    )
 
 
 class RouteEdge(Base):
@@ -449,6 +466,7 @@ class SearchCandidate(Base):
         CheckConstraint("similarity BETWEEN -1 AND 1", name="search_candidates_similarity_check"),
         CheckConstraint("clip_start_s >= 0 AND clip_end_s > clip_start_s", name="search_candidates_clip_check"),
         Index("search_candidates_rank_idx", "search_id", "rank"),
+        Index("ix_search_candidates_tracklet_id", "tracklet_id"),
     )
 
 
@@ -491,7 +509,7 @@ class WatchCoverage(Base):
     __tablename__ = "watch_coverage"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), nullable=False)
-    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.node_id", ondelete="CASCADE"), nullable=False)
+    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.node_id", ondelete="RESTRICT"), nullable=False)
     started_at: Mapped[datetime] = ts()
     ended_at: Mapped[datetime] = ts()
     __table_args__ = (
@@ -505,7 +523,7 @@ class Decision(Base):
 
     __tablename__ = "decisions"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), nullable=False)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="RESTRICT"), nullable=False)
     source_type: Mapped[str] = mapped_column(String(10), nullable=False)
     tracklet_id: Mapped[int | None] = mapped_column(ForeignKey("tracklets.id"))
     alert_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -526,11 +544,16 @@ class Decision(Base):
     depends_on_decision_id: Mapped[int | None] = mapped_column(ForeignKey("decisions.id"))
     version: Mapped[int] = version_col()
     __table_args__ = (
-        ForeignKeyConstraint(["alert_id", "case_id"], ["watch_alerts.id", "watch_alerts.case_id"], name="decisions_alert_fkey"),
+        ForeignKeyConstraint(
+            ["alert_id", "case_id"],
+            ["watch_alerts.id", "watch_alerts.case_id"],
+            ondelete="SET NULL (alert_id)",
+            name="decisions_alert_fkey",
+        ),
         CheckConstraint("source_type IN ('tracklet','alert')", name="decisions_source_check"),
         CheckConstraint(
             "(source_type='tracklet' AND tracklet_id IS NOT NULL AND alert_id IS NULL) OR "
-            "(source_type='alert' AND alert_id IS NOT NULL AND tracklet_id IS NULL AND search_id IS NULL)",
+            "(source_type='alert' AND tracklet_id IS NULL AND search_id IS NULL)",
             name="decisions_source_ref_check",
         ),
         CheckConstraint("verdict IN ('confirmed','rejected','deferred')", name="decisions_verdict_check"),
@@ -549,6 +572,7 @@ class Decision(Base):
         ),
         Index("decisions_case_idx", "case_id", "decided_at"),
         Index("decisions_route_idx", "case_id", "observed_at", postgresql_where=text("status='active' AND verdict='confirmed'")),
+        Index("ix_decisions_tracklet_id", "tracklet_id", postgresql_where=text("tracklet_id IS NOT NULL")),
     )
 
 

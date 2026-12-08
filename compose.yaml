@@ -1,26 +1,40 @@
-# LEFT 전체 구성: db, redis, api, worker-cpu, worker-gpu, watch, web(프론트 화면 + /api 프록시)
-# 처음 실행: scripts/left.sh init → scripts/left.sh deploy → scripts/left.sh create-admin <아이디> <이름>
-# 고친 뒤 다시 올릴 때: git pull → scripts/left.sh deploy
-name: left
+# LEFT 백엔드 전체 구성: db, redis, api, worker-cpu, worker-gpu, watch
+# 프로젝트 이름은 .env의 COMPOSE_PROJECT_NAME(기본 폴더명)으로 구분한다.
+# 처음 실행: scripts/left.sh init → scripts/left.sh up → scripts/left.sh migrate → scripts/left.sh create-admin <아이디> <이름>
 
 x-backend-env: &backend-env
+  DEMO_TOOLS_ENABLED: "${DEMO_TOOLS_ENABLED:-false}"
   DATABASE_URL: postgresql+psycopg://capstone:${POSTGRES_PASSWORD:?scripts/left.sh init을 먼저 실행하세요}@db:5432/capstone
   REDIS_URL: redis://redis:6379/0
   MEDIA_ROOT: /data/media
   MODEL_ROOT: /app/모델벤치
   SESSION_SECRET: ${SESSION_SECRET:?scripts/left.sh init을 먼저 실행하세요}
-  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:18080}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
   WALK_ROUTE_PROVIDER: ${WALK_ROUTE_PROVIDER:-tmap}
   TMAP_APP_KEY: ${TMAP_APP_KEY:-}
-  # 시연 도구(시연 시각 맞추기). 실제 운영에서는 false
-  DEMO_TOOLS_ENABLED: ${DEMO_TOOLS_ENABLED:-false}
   TZ: Asia/Seoul
   # 컨테이너를 서버 계정과 같은 uid로 돌리므로 홈이 없다 → 캐시는 /tmp에
   HOME: /tmp
 
+x-media-volume: &media-volume
+  type: bind
+  source: ${MEDIA_ROOT_HOST:-./data/media}
+  target: /data/media
+  bind:
+    # 경로 오설정 시 Docker가 root 소유 빈 폴더를 자동 생성해 503이 나는 사고 방지
+    create_host_path: false
+
+x-model-volume: &model-volume
+  type: bind
+  source: ./모델벤치
+  target: /app/모델벤치
+  read_only: true
+  bind:
+    create_host_path: false
+
 x-backend-volumes: &backend-volumes
-  - ${MEDIA_ROOT_HOST:-./data/media}:/data/media
+  - *media-volume
 
 services:
   db:
@@ -47,7 +61,7 @@ services:
 
   redis:
     image: redis:7.4-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${REDIS_MAXMEMORY:-512mb}", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -76,11 +90,12 @@ services:
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
     restart: unless-stopped
 
-  # 사진 질의 특징 추출(YOLO 검출 + OpenVINO Re-ID, CPU), 후보 검색, 도보 경로
-  # GPU 워커와 같은 이미지(사진 속 사람 검출에 YOLO가 필요). GPU는 붙이지 않는다
+  # 사진 질의 특징 추출(YOLO 검출 + OpenVINO Re-ID, CPU), 도보 경로 재계산
+  # GPU 워커·감시 데몬과 같은 이미지(${COMPOSE_PROJECT_NAME:-left2-dev}-worker:latest)를 공유해 1회만 빌드한다
   worker-cpu:
     # 서버 계정 uid로 실행해야 마운트한 data/media·모델벤치에 쓸 수 있다(scripts/init_env.py가 LEFT_UID·LEFT_GID를 적는다)
     user: "${LEFT_UID:-1000}:${LEFT_GID:-1000}"
+    image: "${COMPOSE_PROJECT_NAME:-left2-dev}-worker:latest"
     build:
       context: .
       dockerfile: backend/Dockerfile.gpu
@@ -88,8 +103,8 @@ services:
       <<: *backend-env
       CUDA_VISIBLE_DEVICES: ""
     volumes:
-      - ${MEDIA_ROOT_HOST:-./data/media}:/data/media
-      - ./모델벤치:/app/모델벤치
+      - *media-volume
+      - *model-volume
     depends_on:
       db:
         condition: service_healthy
@@ -102,13 +117,14 @@ services:
   worker-gpu:
     # 서버 계정 uid로 실행해야 마운트한 data/media·모델벤치에 쓸 수 있다(scripts/init_env.py가 LEFT_UID·LEFT_GID를 적는다)
     user: "${LEFT_UID:-1000}:${LEFT_GID:-1000}"
+    image: "${COMPOSE_PROJECT_NAME:-left2-dev}-worker:latest"
     build:
       context: .
       dockerfile: backend/Dockerfile.gpu
     environment: *backend-env
     volumes:
-      - ${MEDIA_ROOT_HOST:-./data/media}:/data/media
-      - ./모델벤치:/app/모델벤치
+      - *media-volume
+      - *model-volume
     depends_on:
       db:
         condition: service_healthy
@@ -123,13 +139,14 @@ services:
   watch:
     # 서버 계정 uid로 실행해야 마운트한 data/media·모델벤치에 쓸 수 있다(scripts/init_env.py가 LEFT_UID·LEFT_GID를 적는다)
     user: "${LEFT_UID:-1000}:${LEFT_GID:-1000}"
+    image: "${COMPOSE_PROJECT_NAME:-left2-dev}-worker:latest"
     build:
       context: .
       dockerfile: backend/Dockerfile.gpu
     environment: *backend-env
     volumes:
-      - ${MEDIA_ROOT_HOST:-./data/media}:/data/media
-      - ./모델벤치:/app/모델벤치
+      - *media-volume
+      - *model-volume
     depends_on:
       db:
         condition: service_healthy
@@ -138,20 +155,6 @@ services:
     command: ["python", "-m", "app.watch_worker"]
     gpus: all
     shm_size: 1gb
-    restart: unless-stopped
-
-  # 프론트 화면(nginx). frontend 브랜치를 ./frontend에 받아 빌드한다(scripts/left.sh frontend)
-  web:
-    build:
-      context: ${FRONTEND_DIR:-./frontend}
-      args:
-        # 카카오 JavaScript 키. 카카오 개발자 사이트에 접속 주소(예: http://localhost:18080)를 등록해야 지도가 뜬다
-        VITE_KAKAO_MAP_KEY: ${KAKAO_MAP_KEY:-}
-    ports:
-      # 기본은 서버 안에서만(SSH 터널로 접속). Tailscale로 열 때 WEB_BIND를 바꾸고 ALLOWED_ORIGINS에 그 주소를 더한다
-      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-18080}:80"
-    depends_on:
-      - api
     restart: unless-stopped
 
 volumes:

@@ -67,10 +67,13 @@ def tmap_route(a: tuple[float, float], b: tuple[float, float], client: httpx.Cli
 
 
 def find_route(a: tuple[float, float], b: tuple[float, float], client: httpx.Client | None = None) -> RouteResult:
-    provider = get_settings().walk_route_provider
+    s = get_settings()
+    provider = s.walk_route_provider
     if provider == "straight":
         return straight_route(a, b)
     if provider == "tmap":
+        if not s.tmap_app_key:
+            return straight_route(a, b)
         # 넘겨받은 client는 부른 쪽이 열고 닫는다(여기서 with로 다시 열면 두 번째 쌍부터 RuntimeError)
         if client is not None:
             return tmap_route(a, b, client)

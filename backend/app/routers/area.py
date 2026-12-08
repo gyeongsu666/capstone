@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, exists, func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from app import schemas_gen as S
@@ -38,40 +38,103 @@ def silent_cameras(db: Session, case: Case, graph, dist: dict[int, float], basis
                    max_speed: float, basis_node: int) -> set[int]:
     """기준 이후 지나갔다면 찍혔어야 할 카메라.
     그 시간대(도착 가능 시각 ~ 지금)를 분석된 녹화 영상이나 실시간 감시(watch_coverage)가 덮었는데,
-    비슷한 장면도 감시 알림도 없는 카메라."""
-    out = set()
-    for cam_id in [n for n, k in graph.kinds.items() if k == "camera" and n != basis_node and n in dist]:
-        arrive = basis_time + timedelta(seconds=dist[cam_id] / max_speed)
-        if arrive >= as_of:
+    비슷한 장면도 감시 알림도 없는 카메라.
+    카메라별 반복 쿼리 대신 후보 카메라 전체에 대해 최대 4회 일괄 조회한다."""
+    if case.query_embedding is None:
+        return set()
+    arrivals: dict[int, datetime] = {}
+    for n, k in graph.kinds.items():
+        if k != "camera" or n == basis_node or n not in dist:
             continue
-        covered = db.scalar(select(func.count()).select_from(Video).where(
-            Video.camera_id == cam_id, Video.status == "done", Video.lifecycle == "active",
+        arrive = basis_time + timedelta(seconds=dist[n] / max_speed)
+        if arrive < as_of:
+            arrivals[n] = arrive
+    if not arrivals:
+        return set()
+
+    cand_ids = list(arrivals)
+    min_arrive = min(arrivals.values())
+
+    # 1) 분석 완료된 녹화 영상이 도착 가능 시각~기준 시각을 덮는지 일괄 확인
+    covered: set[int] = set()
+    video_end = Video.recorded_start_at + func.make_interval(0, 0, 0, 0, 0, 0, Video.duration_s)
+    for cam_id, end_at in db.execute(
+        select(Video.camera_id, video_end).where(
+            Video.camera_id.in_(cand_ids),
+            Video.status == "done",
+            Video.lifecycle == "active",
             Video.recorded_start_at <= as_of,
-            Video.recorded_start_at + func.make_interval(0, 0, 0, 0, 0, 0, Video.duration_s) >= arrive,
-            (Video.case_id.is_(None)) | (Video.case_id == case.id)))
-        if not covered:
-            covered = db.scalar(select(exists().where(
-                WatchCoverage.case_id == case.id, WatchCoverage.camera_id == cam_id,
-                WatchCoverage.started_at <= as_of, WatchCoverage.ended_at >= arrive)))
-        if not covered:
-            continue
-        alerted = db.scalar(select(exists().where(
-            WatchAlert.case_id == case.id, WatchAlert.camera_id == cam_id, WatchAlert.status != "rejected",
-            WatchAlert.detected_at >= arrive, WatchAlert.detected_at <= as_of)))
-        if alerted:
-            continue
-        # 확정만 보면 '아직 확인 안 한 비슷한 사람'이 있는 카메라까지 부재로 친다 →
-        # 도착 가능 시각 이후 기준 유사도 이상인 트랙렛이 하나도 없을 때만 부재로 본다('아니오'로 뺀 것은 제외)
-        rejected = exists().where(Decision.case_id == case.id, Decision.tracklet_id == Tracklet.id,
-                                  Decision.status == "active", Decision.verdict == "rejected")
-        similar = db.scalar(select(exists().where(and_(
-            Tracklet.camera_id == cam_id, Tracklet.start_at >= arrive, Tracklet.start_at <= as_of, ~rejected,
-            exists().where(TrackletEmbedding.tracklet_id == Tracklet.id, TrackletEmbedding.model_name == case.query_model_name,
-                           (1 - TrackletEmbedding.embedding.cosine_distance(case.query_embedding)) >= case.similarity_threshold),
-        )))) if case.query_embedding is not None else True
-        if not similar:
-            out.add(cam_id)
-    return out
+            video_end >= min_arrive,
+            (Video.case_id.is_(None)) | (Video.case_id == case.id),
+        )
+    ).all():
+        if end_at is not None and end_at >= arrivals[cam_id]:
+            covered.add(cam_id)
+
+    # 2) 녹화 영상이 없는 카메라만 실시간 감시(watch_coverage) 일괄 확인
+    uncovered = [c for c in cand_ids if c not in covered]
+    if uncovered:
+        for cam_id, ended_at in db.execute(
+            select(WatchCoverage.camera_id, WatchCoverage.ended_at).where(
+                WatchCoverage.case_id == case.id,
+                WatchCoverage.camera_id.in_(uncovered),
+                WatchCoverage.started_at <= as_of,
+                WatchCoverage.ended_at >= min_arrive,
+            )
+        ).all():
+            if ended_at >= arrivals[cam_id]:
+                covered.add(cam_id)
+    if not covered:
+        return set()
+
+    cov_ids = list(covered)
+    cov_min_arrive = min(arrivals[c] for c in cov_ids)
+
+    # 3) 실시간 감시 알림이 이미 뜬 카메라 제외
+    alerted: set[int] = set()
+    for cam_id, detected_at in db.execute(
+        select(WatchAlert.camera_id, WatchAlert.detected_at).where(
+            WatchAlert.case_id == case.id,
+            WatchAlert.camera_id.in_(cov_ids),
+            WatchAlert.status != "rejected",
+            WatchAlert.detected_at >= cov_min_arrive,
+            WatchAlert.detected_at <= as_of,
+        )
+    ).all():
+        if detected_at >= arrivals[cam_id]:
+            alerted.add(cam_id)
+
+    remaining = [c for c in cov_ids if c not in alerted]
+    if not remaining:
+        return set()
+
+    # 4) 도착 가능 시각 이후 기준 유사도 이상 트랙렛('아니오' 제외)이 없는 카메라만 부재로 본다
+    rem_min_arrive = min(arrivals[c] for c in remaining)
+    rejected = exists().where(
+        Decision.case_id == case.id,
+        Decision.tracklet_id == Tracklet.id,
+        Decision.status == "active",
+        Decision.verdict == "rejected",
+    )
+    has_similar_embedding = exists().where(
+        TrackletEmbedding.tracklet_id == Tracklet.id,
+        TrackletEmbedding.model_name == case.query_model_name,
+        (1 - TrackletEmbedding.embedding.cosine_distance(case.query_embedding)) >= case.similarity_threshold,
+    )
+    similar: set[int] = set()
+    for cam_id, start_at in db.execute(
+        select(Tracklet.camera_id, Tracklet.start_at).where(
+            Tracklet.camera_id.in_(remaining),
+            Tracklet.start_at >= rem_min_arrive,
+            Tracklet.start_at <= as_of,
+            ~rejected,
+            has_similar_embedding,
+        )
+    ).all():
+        if start_at >= arrivals[cam_id]:
+            similar.add(cam_id)
+
+    return {c for c in remaining if c not in similar}
 
 
 @router.get("/api/cases/{case_id}/search-area", response_model=S.SearchArea, summary="현재 위치 3단계 범위·위험 중첩·우선 구역")
@@ -107,12 +170,12 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
         raise ApiError(409, "ROUTE_UNAVAILABLE", "기준 지점에서 이어지는 도보 경로가 없어 범위를 계산할 수 없어요.")
     dist, prev = dijkstra(graph, node_id)
     silent = silent_cameras(db, case, graph, dist, basis_time, now, max_speed, node_id)
-    pdist = penalized_distances(dist, prev, node_id, exit_node=exit_node, silent_cameras=silent)
+    pdist = penalized_distances(dist, prev, node_id, exit_node=exit_node, silent_cameras=silent, graph=graph)
     # 높음·중간: 안 찍힌 카메라 지점을 막고 다시 계산(카메라를 지나지 않는 샛길은 남는다). 낮음: 감점만(피해 갔을 가능성)
     strict = pdist
     if silent:
         bdist, bprev = dijkstra(graph, node_id, blocked=camera_block_nodes(graph, silent))
-        strict = penalized_distances(bdist, bprev, node_id, exit_node=exit_node)
+        strict = penalized_distances(bdist, bprev, node_id, exit_node=exit_node, graph=graph)
         pdist = {n: min(d, strict.get(n, d)) for n, d in pdist.items()}  # 낮음이 높음·중간을 항상 감싸게
 
     elapsed = max(0.0, (now - basis_time).total_seconds())

@@ -98,7 +98,10 @@ def seed(raw_uri: str) -> None:
     from pg_stub import without_postgis
 
     sql = (ROOT / "alembic/versions/0001_initial.sql").read_text(encoding="utf-8")
-    later = sorted((ROOT / "alembic/versions").glob("000[2-9]_*.sql"))  # 0001 이후 마이그레이션 차례로
+    later = sorted(
+        p for p in (ROOT / "alembic/versions").glob("[0-9][0-9][0-9][0-9]_*.sql")
+        if p.name != "0001_initial.sql"
+    )  # 0001 이후 모든 마이그레이션(0010+ 포함)을 번호 순으로 적용
     roads = "\n".join(p.read_text(encoding="utf-8") for p in later)
     with psycopg.connect(raw_uri, autocommit=True) as conn:
         conn.execute(without_postgis(sql) + "\n" + roads)

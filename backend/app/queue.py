@@ -3,19 +3,31 @@
 큐 발행이 확실히 실패하면 작업을 failed(QUEUE_PUBLISH_FAILED)로 바꾼다.
 워커는 task_id로 DB 행을 읽어 상태를 갱신한다. DB가 기준이고 Redis는 전달용이다.
 """
+import logging
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.auth import utcnow
+from app.constants import (
+    QUEUE_ANALYSIS,
+    QUEUE_DEFAULT,
+    TASK_QUERY_EMBED,
+    TASK_VIDEO_ANALYSIS,
+    TASK_WALK_RECALCULATE,
+)
 from app.models import Task
 
+logger = logging.getLogger(__name__)
+
+QUEUE_PUBLISH_ERROR_CODE = "QUEUE_PUBLISH_FAILED"
+QUEUE_PUBLISH_ERROR_MSG = "작업 대기열에 넣지 못했어요. 잠시 후 다시 시도해 주세요."
+
 TASK_NAMES = {
-    "video_analysis": ("refind.video.analyze.v1", "analysis"),
-    "query_embedding": ("left.query.embed", "default"),
-    "candidate_search": ("left.search.run", "default"),
-    "walk_graph_recalculation": ("left.walk.recalculate", "default"),
+    "video_analysis": (TASK_VIDEO_ANALYSIS, QUEUE_ANALYSIS),
+    "query_embedding": (TASK_QUERY_EMBED, QUEUE_DEFAULT),
+    "walk_graph_recalculation": (TASK_WALK_RECALCULATE, QUEUE_DEFAULT),
 }
 
 
@@ -36,8 +48,17 @@ def publish(db: Session, task: Task, kwargs: dict[str, Any]) -> bool:
     try:
         celery_app.send_task(name, kwargs={"task_id": str(task.id), **kwargs}, queue=queue, task_id=str(task.id))
         return True
-    except Exception:  # Redis 연결 실패 등
-        mark_failed(db, task.id, "QUEUE_PUBLISH_FAILED", "작업 대기열에 넣지 못했어요. 잠시 후 다시 시도해 주세요.", retryable=True)
+    except Exception as e:  # Redis 연결 실패·maxmemory OOM 등
+        msg_lower = str(e).lower()
+        is_oom = "oom" in msg_lower or "maxmemory" in msg_lower
+        logger.warning(
+            "Celery publish failed for task=%s kind=%s reason=%s",
+            task.id,
+            task.kind,
+            "redis_maxmemory" if is_oom else type(e).__name__,
+            exc_info=True,
+        )
+        mark_failed(db, task.id, QUEUE_PUBLISH_ERROR_CODE, QUEUE_PUBLISH_ERROR_MSG, retryable=True)
         return False
 
 

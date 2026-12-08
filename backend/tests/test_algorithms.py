@@ -284,3 +284,135 @@ def test_clock_tolerance_keeps_slightly_early_scene_for_review():
     # 같은 시각의 시간이 맞는 후보보다는 뒤(감점)
     both = run([row(3, 3, 50, 0.7), row(4, 3, 50, 0.69)], direction="forward")
     assert all(x.time_feasible is False for x in both)
+
+
+def test_walk_route_provider_validation_and_empty_key_fallback(monkeypatch):
+    from pydantic import ValidationError
+
+    from app import walk_route
+    from app.config import Settings
+
+    try:
+        Settings(walk_route_provider="invalid_provider")
+        raise AssertionError("Settings should reject unknown walk_route_provider")
+    except ValidationError:
+        pass
+
+    class EmptyTmapSettings:
+        walk_route_provider = "tmap"
+        tmap_app_key = ""
+        straight_detour_factor = 1.3
+        straight_walk_speed_mps = 1.2
+
+    monkeypatch.setattr(walk_route, "get_settings", lambda: EmptyTmapSettings())
+    res = walk_route.find_route((126.0, 34.0), (126.001, 34.0))
+    assert res.ok and res.error_code == "STRAIGHT_LINE_ESTIMATE"
+
+
+def test_graph_clone_isolates_case_nodes_from_cached_global_graph():
+    from app.walkgraph import _clone_graph
+
+    base = line_graph()
+    clone = _clone_graph(base)
+    clone.nodes[99] = (126.005, 34.0)
+    clone.kinds[99] = "camera"
+    clone.add_edge(EdgeInfo(99, 3, 99, 50.0, 50.0, 41.7, [(126.002, 34.0), (126.005, 34.0)]))
+    assert 99 not in base.nodes
+    assert all(w != 99 for w, _ in base.adj[3])
+    assert any(w == 99 for w, _ in clone.adj[3])
+
+
+def test_clock_tolerance_applies_to_negative_available_time_consistently():
+    """A7: 60초 시계 오차 여유가 음수 가용 시간(-60초~0초)에도 방향 무관하게 일관 적용된다."""
+    # 카메라 1(같은 카메라, min_travel=0): 기준보다 30초 앞선 장면(-30초)은 시계 오차 여유 안 → TIME_REVIEW_REQUIRED로 포함
+    # 기준보다 70초 앞선 장면(-70초)은 여유 밖 → 제외
+    out = run([row(1, 1, -30, 0.8), row(2, 1, -70, 0.9)], direction="forward")
+    assert [s.row.tracklet_id for s in out] == [1]
+    assert out[0].time_feasible is False and "TIME_REVIEW_REQUIRED" in out[0].reason_codes
+    assert out[0].available_time_s == -30.0
+    assert "앞서 나타남" in out[0].summary
+
+    # 카메라 2(120m, max_speed=4 → min_travel=30s): -25초면 차이 55초 <= 60초 → 포함, -35초면 차이 65초 > 60초 → 제외
+    g = line_graph()
+    dist, prev = dijkstra(g, 1)
+    paths = {c: path_nodes(prev, c) for c in (1, 2, 3)}
+    out2 = evaluate([row(3, 2, -25, 0.8), row(4, 2, -35, 0.8)], Anchor(node_id=1, time=T0, direction="forward"),
+                    dist, paths, max_speed_mps=4.0, threshold=0.6, out_of_filter_threshold=None)
+    assert [s.row.tracklet_id for s in out2] == [3]
+
+
+def test_max_candidates_keeps_highest_scoring_then_sorts_chronologically():
+    """A8: max_candidates 자르기는 시간순 정렬 전에 점수 상위 N건을 먼저 고른 뒤 시간순으로 정렬한다."""
+    g = line_graph()
+    dist, prev = dijkstra(g, 1)
+    paths = {c: path_nodes(prev, c) for c in (1, 2, 3)}
+    # 이른 장면(t+60, sim=0.65), 중간 장면(t+120, sim=0.95), 늦은 장면(t+180, sim=0.90) 중 상위 2건 선택
+    rows = [row(10, 2, 60, 0.65), row(11, 2, 120, 0.95), row(12, 2, 180, 0.90)]
+    anchor = Anchor(node_id=1, time=T0, direction="forward")
+    out = evaluate(rows, anchor, dist, paths, max_speed_mps=2.0, threshold=0.6,
+                   out_of_filter_threshold=None, max_candidates=2)
+    assert [s.row.tracklet_id for s in out] == [11, 12]  # 낮은 유사도(10)가 빠지고 고신뢰(11, 12)가 시간순 유지
+
+
+def test_penalized_distances_tree_propagation_matches_reference():
+    """B: O(V) 트리 전파 penalized_distances가 기존 경로 역추적 방식과 완전히 일치한다."""
+    from app.area_algo import ABSENCE_PENALTY, DIRECTION_PENALTY, penalized_distances
+
+    g = Graph()
+    g.nodes = {1: (126.0, 34.0), 2: (126.001, 34.0), 3: (126.002, 34.0), 4: (125.999, 34.0), 5: (125.998, 34.0)}
+    g.kinds = {k: "camera" for k in g.nodes}
+    for eid, (a, b) in enumerate([(1, 2), (2, 3), (1, 4), (4, 5)], 1):
+        g.add_edge(EdgeInfo(eid, a, b, 100.0, 100.0, 80.0, [g.nodes[a], g.nodes[b]]))
+    dist, prev = dijkstra(g, 1)
+    got = penalized_distances(dist, prev, 1, exit_node=2, silent_cameras={4})
+    assert got[1] == 0.0
+    assert got[2] == 100.0 and got[3] == 200.0  # 이탈 방향, 부재 없음
+    assert got[4] == 100.0 * DIRECTION_PENALTY * ABSENCE_PENALTY  # 반대 방향 + 부재 카메라 자신
+    assert got[5] == 200.0 * DIRECTION_PENALTY * ABSENCE_PENALTY  # 반대 방향 + 부재 카메라 너머
+
+
+def test_celery_visibility_timeout_and_task_time_limits():
+    """A2·A3: Redis visibility_timeout(8h)과 작업별 soft_time_limit/time_limit가 명시돼 있다."""
+    from app import tasks
+    from app.worker import celery_app
+
+    assert celery_app.conf.broker_transport_options.get("visibility_timeout") == 8 * 3600
+    assert tasks.analyze_video.soft_time_limit == 7 * 3600 and tasks.analyze_video.time_limit > tasks.analyze_video.soft_time_limit
+    assert tasks.recalculate_walk.soft_time_limit == 1800 and tasks.recalculate_walk.time_limit > 1800
+    assert tasks.embed_query.soft_time_limit == 300 and tasks.embed_query.time_limit > 300
+    assert tasks.ping.soft_time_limit == 30 and tasks.ping.time_limit > 30
+
+
+def test_watch_runner_backoff_and_finally_cleanup():
+    """A8·A10: 감시 스레드 예외 시에도 stopped 심박을 보내고 지수 백오프·join 대기가 동작한다."""
+    import json
+    from app.watch_worker import CameraRunner, Config, Source, _stop_runner, restart_backoff_s
+
+    assert [restart_backoff_s(i) for i in (0, 1, 2, 3, 4, 5, 6)] == [0.0, 5.0, 10.0, 20.0, 40.0, 60.0, 60.0]
+
+    sent = []
+
+    class FakeRedis:
+        def set(self, k, v, ex=None):
+            sent.append((k, json.loads(v)))
+
+    def boom():
+        raise RuntimeError("model load boom")
+
+    runner = CameraRunner(99, Source("rtsp://example/live"), {"config": Config()}, boom, FakeRedis())
+    runner.run()
+    assert runner.failed is True
+    assert sent and sent[-1][1]["status"] == "stopped" and sent[-1][1]["reason_code"] == "RUNNER_ERROR"
+
+    # A10: _stop_runner는 실행 중인 스레드에 stop_event를 걸고 join으로 종료를 기다린다
+    import threading
+
+    class SlowStopRunner(CameraRunner):
+        def run(self):
+            self.stop_event.wait(2.0)
+
+    slow = SlowStopRunner(98, Source("rtsp://example/live"), {"config": Config()}, boom, FakeRedis())
+    slow.start()
+    assert slow.is_alive()
+    _stop_runner(slow, timeout=2.0)
+    assert not slow.is_alive()

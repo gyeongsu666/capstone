@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import AuthContext, can_access_case
+from app.constants import REID_EMBEDDING_DIM
 from app.errors import ApiError
 from app.geo import as_geojson, parse_geojson
 from app.models import Camera, Node, Tracklet, TrackletEmbedding, Video
@@ -71,7 +72,7 @@ def tracklet_out(t: Tracklet, camera_name: str, model_name: str | None) -> dict[
         "tracklet_id": str(t.id), "video_id": t.video_id, "camera_id": t.camera_id, "camera_name": camera_name,
         "start_at": t.start_at, "end_at": t.end_at, "thumbnail_url": f"/api/tracklets/{t.id}/thumbnail",
         "entry_node_id": t.entry_node_id, "exit_node_id": t.exit_node_id,
-        "model_name": model_name or "", "embedding_dimension": 256,
+        "model_name": model_name or "", "embedding_dimension": REID_EMBEDDING_DIM,
     }
 
 

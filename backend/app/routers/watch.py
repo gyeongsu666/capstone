@@ -21,6 +21,7 @@ from app.common import (
     scope_of,
 )
 from app.config import get_settings
+from app.constants import watch_heartbeat_key
 from app.db import get_db
 from app.errors import ApiError
 from app.media import file_response
@@ -30,7 +31,6 @@ from app.tracking_common import decision_out, parse_big_id, require_query_ready
 
 router = APIRouter(tags=["실시간 감시"])
 STARTING_GRACE = timedelta(seconds=30)
-HEARTBEAT_KEY = "watch:camera:{}"
 
 
 # ---------------------------------------------------------------- 감시 상태
@@ -47,10 +47,9 @@ def read_heartbeats(camera_ids: list[int]) -> dict[int, dict] | None:
     if not camera_ids:
         return {}
     try:
-        import redis
+        from app.redis_client import get_redis
 
-        r = redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=1, socket_timeout=1)
-        values = r.mget([HEARTBEAT_KEY.format(c) for c in camera_ids])
+        values = get_redis(timeout_s=1.0).mget([watch_heartbeat_key(c) for c in camera_ids])
     except Exception:
         return None
     return {c: json.loads(v) for c, v in zip(camera_ids, values) if v}

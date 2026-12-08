@@ -1,7 +1,8 @@
 """기준 사진 특징 추출(CPU 워커, default 대기열): 사람 찾기 → 자르기 → Intel Re-ID 256차원 벡터."""
 from uuid import UUID
 
-from sqlalchemy import update
+from celery.exceptions import SoftTimeLimitExceeded
+from sqlalchemy import select, update
 
 from app.analysis import AnalysisError, load_models
 from app.auth import utcnow
@@ -27,37 +28,55 @@ def _finish(task_id: UUID, case_id: int, query_version: int, *, ok: bool, embedd
             error: AnalysisError | None = None) -> None:
     now = utcnow()
     with session_scope() as db:
-        case = db.get(Case, case_id)
-        if case is None or case.query_version != query_version or case.query_task_id != task_id:
-            # 그 사이 새 기준 대상이 들어왔다 → 이 결과는 버린다
-            db.execute(update(Task).where(Task.id == task_id).values(
-                status="failed", stage="failed", updated_at=now,
-                error={"code": "QUERY_VERSION_CONFLICT", "message": "새 기준 대상으로 바뀌어 결과를 버렸어요.", "retryable": False}))
+        case = db.scalar(select(Case).where(Case.id == case_id).with_for_update())
+        task = db.scalar(select(Task).where(Task.id == task_id).with_for_update())
+        if task is None or task.status != "running":
+            # 이미 실패·취소·완료로 종결된 작업은 결과를 버리고 상태를 덮어쓰지 않는다
+            return
+        if case is None or case.query_version != query_version or case.query_task_id != task_id or case.query_status != "running":
+            # 그 사이 새 기준 대상이 들어왔거나 실패 처리됐다 → 이 결과는 버린다
+            task.status, task.stage, task.updated_at = "failed", "failed", now
+            task.error = {"code": "QUERY_VERSION_CONFLICT", "message": "새 기준 대상으로 바뀌어 결과를 버렸어요.", "retryable": False}
             return
         if ok:
             case.query_status, case.query_embedding, case.query_model_name, case.query_error_code = "ready", embedding, model_name, None
-            db.execute(update(Task).where(Task.id == task_id).values(
-                status="done", stage="done", progress=100, updated_at=now,
-                result={"case_id": case_id, "query_version": query_version}))
+            task.status, task.stage, task.progress, task.heartbeat_at, task.updated_at = "done", "done", 100, now, now
+            task.result = {"case_id": case_id, "query_version": query_version}
         else:
             case.query_status, case.query_error_code = "failed", error.code
-            db.execute(update(Task).where(Task.id == task_id).values(
-                status="failed", stage="failed", updated_at=now,
-                error={"code": error.code, "message": error.message, "retryable": error.retryable}))
+            task.status, task.stage, task.heartbeat_at, task.updated_at = "failed", "failed", now, now
+            task.error = {"code": error.code, "message": error.message, "retryable": error.retryable}
         case.query_updated_at = now
 
 
 def run_query_embedding(task_id: str, case_id: int, query_version: int) -> dict:
     tid = UUID(task_id)
     with session_scope() as db:
-        case = db.get(Case, case_id)
-        if case is None or case.query_task_id != tid:
+        case = db.scalar(select(Case).where(Case.id == case_id).with_for_update())
+        task = db.scalar(select(Task).where(Task.id == tid).with_for_update())
+        if (
+            case is None
+            or case.query_task_id != tid
+            or task is None
+            or task.status not in ("queued", "running")
+            or case.query_status not in ("queued", "running")
+        ):
             return {"skipped": True}
+        now = utcnow()
         case.query_status = "running"
-        db.execute(update(Task).where(Task.id == tid).values(status="running", stage="analyzing", updated_at=utcnow()))
+        case.query_updated_at = now
+        task.status, task.stage, task.heartbeat_at, task.updated_at = "running", "analyzing", now, now
         photo, bbox = case.query_photo_path, case.query_person_bbox
     try:
         m = load_models()
+        # 모델 적재 직후 심박 갱신 및 실행 중 상태 재확인(그 사이 failed/취소됐으면 중단)
+        with session_scope() as db:
+            now = utcnow()
+            updated = db.execute(
+                update(Task).where(Task.id == tid, Task.status == "running").values(heartbeat_at=now, updated_at=now)
+            ).rowcount or 0
+        if not updated:
+            return {"skipped": True}
         cv2, np = m["cv2"], m["np"]
         image = m["read_image"](abs_path(photo), cv2, np)
         boxes = []
@@ -75,6 +94,10 @@ def run_query_embedding(task_id: str, case_id: int, query_version: int) -> dict:
     except AnalysisError as e:
         _finish(tid, case_id, query_version, ok=False, error=e)
         return {"failed": e.code}
+    except SoftTimeLimitExceeded:
+        _finish(tid, case_id, query_version, ok=False,
+                error=AnalysisError("TASK_TIMEOUT", "특징 추출 시간이 초과됐어요. 다시 시도해 주세요.", retryable=True))
+        raise
     except Exception as e:
         _finish(tid, case_id, query_version, ok=False,
                 error=AnalysisError("EMBEDDING_FAILED", f"특징을 뽑지 못했어요({type(e).__name__}).", retryable=True))

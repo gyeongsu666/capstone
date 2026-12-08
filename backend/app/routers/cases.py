@@ -4,11 +4,11 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app import schemas_gen as S
 from app.auth import AuthContext, ensure_case_open, load_case, require_user, utcnow
-from app.case_view import assignees_out, case_out, conditions_out
+from app.case_view import assignees_out, case_out, cases_out, conditions_out
 from app.common import (
     CursorParam,
     Idempotency,
@@ -98,7 +98,7 @@ def list_cases(
     auth: AuthContext = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    stmt = select(Case)
+    stmt = select(Case).options(defer(Case.query_embedding))
     if not auth.is_admin:
         stmt = stmt.join(CaseAssignee, (CaseAssignee.case_id == Case.id) & (CaseAssignee.user_id == auth.user.id))
     if status:
@@ -110,7 +110,7 @@ def list_cases(
                        scope=scope_of("cases", u=None if auth.is_admin else auth.user.id, s=status, q=query),
                        key_of=lambda c: (c.created_at, c.id))
     settings = db.get(SystemSettings, 1)
-    return dump(S.CasePage, {"items": [case_out(db, c, settings) for c in page.rows],
+    return dump(S.CasePage, {"items": cases_out(db, page.rows, settings),
                              "next_cursor": page.next_cursor, "has_more": page.has_more})
 
 

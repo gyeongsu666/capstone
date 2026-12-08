@@ -9,10 +9,10 @@ FastAPI + PostgreSQL(PostGIS, pgvector) + Redis + Celery. API 계약은 docs 브
 | db | PostgreSQL 18 + PostGIS 3.6 + pgvector | `infra/db/Dockerfile` |
 | redis | Celery 작업 대기열, 작업 진행 임시 저장 | redis:7.4-alpine |
 | api | REST API(`/api/...`), 문서 `/api/docs` | `backend/Dockerfile` |
-| worker-cpu | default 대기열: 사진 질의(YOLO로 사람 찾기 + Intel Re-ID, CPU), 후보 검색, 도보 경로 | `backend/Dockerfile.gpu`(GPU 없이 실행) |
+| worker-cpu | default 대기열: 사진 질의(YOLO로 사람 찾기 + Intel Re-ID, CPU), 도보 경로 재계산 (후보 검색은 `api`에서 동기 실행) | `backend/Dockerfile.gpu`(GPU 없이 실행) |
 | worker-gpu | analysis 대기열: 영상 사전 분석(YOLO26n + ByteTrack + Intel Re-ID) | `backend/Dockerfile.gpu`(requirements-model.lock) |
 | watch | 실시간 감시: 스트림 카메라 추적 → 감시 중인 사건과 비교 → 출현 알림 | `backend/Dockerfile.gpu` |
-| web | 프론트 화면(React 빌드) + `/api`를 api로 넘기는 nginx. frontend 브랜치를 `./frontend`에 받아 빌드 | frontend 브랜치 `Dockerfile` |
+| frontend | 프론트 화면(React 빌드) + `/api`를 api로 넘기는 nginx (`compose.override.yaml` 정의) | `frontend/Dockerfile` |
 
 - DB와 Redis는 서버 안(127.0.0.1)에서만 열린다. API도 기본은 127.0.0.1이고, 밖에 열 때 `.env`의 `API_BIND`를 바꾼다.
 - 영상·썸네일·스냅샷은 `MEDIA_ROOT_HOST`(기본 `./data/media`)에 두고, DB에는 이 폴더 기준 **상대 경로**만 저장한다.
@@ -25,8 +25,9 @@ git switch backend && git pull
 git lfs pull --include="모델벤치/*.pt,모델벤치/models/**"
 scripts/left.sh gpu-check            # 컨테이너에서 GPU가 보이는지(NVIDIA Container Toolkit 필요)
 scripts/left.sh init                 # .env 생성(비밀값 자동, 화면에 출력 안 함)
-# 카카오 JavaScript 키는 .env의 KAKAO_MAP_KEY=에 직접 적는다(화면 지도용)
-scripts/left.sh deploy               # 프론트 받기 → 전체 빌드·실행 → 스키마 최신화 → 상태 확인
+# 카카오 JavaScript 키는 .env의 VITE_KAKAO_MAP_KEY=에 직접 적는다(화면 지도용)
+scripts/left.sh up                   # 전체 빌드·실행
+scripts/left.sh migrate              # 스키마 최신화
 scripts/left.sh create-admin admin 관리자   # 임시 비밀번호를 한 번만 출력
 scripts/left.sh seed-demo-settings   # 시연용 임시 설정값(팀 확정값 아님)
 scripts/left.sh check                # /api/health + CPU·GPU 워커 왕복
@@ -35,16 +36,15 @@ scripts/left.sh check                # /api/health + CPU·GPU 워커 왕복
 ## 고친 뒤 다시 올리기(배포)
 
 ```bash
-cd ~/left && git pull                # backend 브랜치
-scripts/left.sh deploy               # frontend 브랜치 최신본도 함께 받아 다시 빌드한다
+scripts/left.sh up                   # 변경된 이미지 빌드 후 컨테이너 재기동
 ```
 
 - 데이터(DB·Redis 볼륨, `data/media`)는 그대로 남는다. 멈추기만 할 때는 `scripts/left.sh down`.
-- 화면은 서버 안 `127.0.0.1:18080`(`WEB_PORT`)에 열린다. 내 PC에서는 SSH 터널로 접속한다.
+- 화면은 서버 안 `127.0.0.1:${FRONTEND_PORT}`(`left2-dev` 기본 `18082`)에 열린다. 내 PC에서는 SSH 터널로 접속한다.
 
 ```bash
-ssh -N -L 18080:127.0.0.1:18080 <서버 계정>@<서버 주소>
-# 브라우저: http://localhost:18080
+ssh -N -L 18082:127.0.0.1:18082 <서버 계정>@<서버 주소>
+# 브라우저: http://localhost:18082
 ```
 
 - 지도가 뜨려면 카카오 개발자 사이트의 플랫폼(Web) 도메인에 `http://localhost:18080`을 등록해야 한다.
@@ -52,7 +52,7 @@ ssh -N -L 18080:127.0.0.1:18080 <서버 계정>@<서버 주소>
 
 1단계 완료 기준: `/api/health`가 200(db·redis ok, postgis·vector 확장 확인), `check`에서 두 워커가 응답하고 GPU 워커의 `cuda.available`이 true.
 
-## DB 스키마(20개 테이블)
+## DB 스키마(총 23개 테이블: 초기 20 + 길 지도 2 + 감시 커버리지 1)
 
 `backend/app/models.py`가 기준이고, 초기 마이그레이션 SQL은 `tools/dump_schema_sql.py`로 만든다(`alembic/versions/0001_initial.sql`). 모델 브랜치의 `db/001·003·004 SQL`은 이 스키마로 대체됐다(기록용으로 남김).
 

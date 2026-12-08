@@ -63,6 +63,25 @@ def test_password_reset_forces_change(as_user):
     assert user.get("/api/auth/me").status_code == 401
 
 
+def test_admin_cannot_demote_deactivate_or_reset_self(as_user):
+    """관리자가 둘 이상이어도 내 계정의 역할 변경·비활성화·비밀번호 초기화는 막는다(관리자 접근을 잃지 않게)."""
+    admin = as_user("admin", role="admin")
+    as_user("admin2", role="admin")
+    me = admin.get("/api/auth/me").json()["user"]
+    uid, ver = me["user_id"], me["version"]
+    for path, body in [
+        (f"/api/users/{uid}/role", {"role": "user", "expected_version": ver}),
+        (f"/api/users/{uid}/deactivate", {"reason": "실수", "expected_version": ver}),
+        (f"/api/users/{uid}/password-reset", {"reason": "실수", "expected_version": ver}),
+    ]:
+        res = admin.patch(path, body) if path.endswith("/role") else admin.post(path, body)
+        assert res.status_code == 409 and res.json()["error"]["code"] == "SELF_ACCOUNT_PROTECTED", res.text
+    # 아무것도 바뀌지 않고 세션도 그대로다
+    after = admin.get("/api/auth/me")
+    assert after.status_code == 200
+    assert after.json()["user"]["role"] == "admin" and after.json()["user"]["version"] == ver
+
+
 def test_directory_only_active_users_without_secrets(as_user):
     user = as_user("user1")
     as_user("user2")
@@ -191,9 +210,9 @@ def test_walk_edge_manual_patch(as_user):
     ok = admin.patch(f"/api/walk-graph/{eid}", {"geometry": line, "distance_m": 200, "duration_s": 150, "expected_version": 1})
     assert ok.status_code == 200, ok.text
     edge = ok.json()
-    assert edge["source"] == "manual" and edge["status"] == "ok" and edge["suspected_detour"] is True
+    assert edge["source"] == "manual" and edge["status"] == "ok" and edge["suspected_detour"] is False
     assert edge["detour_ratio"] == pytest.approx(200 / 92, rel=1e-3)
-    assert admin.get("/api/walk-graph", params={"suspected_detour": True}).json()["items"][0]["edge_id"] == eid
+    assert admin.get("/api/walk-graph", params={"suspected_detour": False}).json()["items"][0]["edge_id"] == eid
     rec = admin.post("/api/walk-graph/recalculations", {"include_manual": False, "reason": "점검"})
     assert rec.status_code == 202 and rec.json()["status"] == "queued"
 

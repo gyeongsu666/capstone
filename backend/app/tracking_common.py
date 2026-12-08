@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.constants import REID_MODEL_NAME, WATCH_CONFIG_CHANNEL
 from app.errors import ApiError
 from app.models import Case, Decision, SystemSettings, User
 from app.serializers import user_summary_out
@@ -21,7 +22,7 @@ def walking_preset(settings: SystemSettings, person_type: str) -> tuple[float, f
 def require_query_ready(case: Case) -> None:
     if case.query_status != "ready" or case.query_embedding is None:
         raise ApiError(409, "NO_QUERY_VECTOR", "기준 대상(사진·장면)의 특징이 아직 준비되지 않았어요.")
-    if case.query_model_name != get_settings().reid_model_name:
+    if case.query_model_name != REID_MODEL_NAME:
         raise ApiError(409, "MODEL_MISMATCH", "기준 대상의 특징 모델이 검색 모델과 달라요.")
 
 
@@ -56,6 +57,8 @@ def active_route_decisions(db: Session, case_id: int) -> list[Decision]:
 def scene_thumbnail_url(d: Decision) -> str:
     if d.source_type == "tracklet":
         return f"/api/tracklets/{d.tracklet_id}/thumbnail"
+    if d.alert_id is None:
+        return ""
     return f"/api/cases/{d.case_id}/alerts/{d.alert_id}/snapshot"
 
 
@@ -68,10 +71,9 @@ def parse_big_id(value: str, message: str = "대상을 찾을 수 없어요.") -
 def notify_watch(case_id: int) -> None:
     """감시 워커에 기준이 바뀌었다고 알린다(워커는 DB를 다시 읽는다). 실패해도 요청은 성공."""
     try:
-        import redis
+        from app.redis_client import get_redis
 
-        redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=1, socket_timeout=1) \
-            .publish("watch.config_changed", str(case_id))
+        get_redis(timeout_s=1.0).publish(WATCH_CONFIG_CHANNEL, str(case_id))
     except Exception:
         pass
 

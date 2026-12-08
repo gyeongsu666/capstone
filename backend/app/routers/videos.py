@@ -1,4 +1,5 @@
 """녹화 영상(SYS01-004·005), 사건 영상(SYS02-009), 영상·트랙렛 조회와 파일 제공."""
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -32,11 +33,13 @@ from app.models import (
     SearchCandidate,
     SearchRun,
     SystemSettings,
+    Task,
     Tracklet,
     Video,
 )
-from app.queue import new_task, publish
+from app.queue import QUEUE_PUBLISH_ERROR_CODE, QUEUE_PUBLISH_ERROR_MSG, new_task, publish
 from app.serializers import dump
+from app.task_stale import best_effort_revoke, is_task_stale
 from app.video_view import (
     check_video_access,
     ensure_video_ready,
@@ -50,7 +53,9 @@ from app.video_view import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 MAX_FUTURE = timedelta(minutes=5)
+VIDEO_STATUS_PATTERN = "^(queued|running|done|failed)$"
 
 
 # ---------------------------------------------------------------- 업로드 공통
@@ -61,13 +66,18 @@ def _check_recorded_start(value: datetime) -> None:
         raise ApiError(422, "INVALID_RECORDED_START_AT", "녹화 시작 시각이 지금보다 늦을 수 없어요.")
 
 
-def _receive_file(db: Session, file: UploadFile) -> tuple:
+def _receive_and_probe(limit: int, file: UploadFile) -> tuple:
+    """DB 트랜잭션 밖에서 업로드 파일을 저장하고 ffprobe로 검증한다."""
     ext = Path(file.filename or "").suffix.lower()
     if ext not in VIDEO_EXTS:
         raise ApiError(422, "UNSUPPORTED_VIDEO_FORMAT", "지원하지 않는 영상 형식이에요(mp4·mov·avi·mkv).")
-    limit = db.get(SystemSettings, 1).max_upload_bytes
     stored = store_upload(file, f"uploads/{uuid4().hex}{ext}", limit)
-    return stored, ext
+    try:
+        probe = probe_video(abs_path(stored.rel))
+    except Exception:
+        remove_quietly(stored.rel)
+        raise
+    return stored, ext, probe
 
 
 def _overlap_warnings(db: Session, camera_id: int, start: datetime, duration_s: float, exclude: int | None = None) -> list[dict]:
@@ -86,13 +96,21 @@ def _overlap_warnings(db: Session, camera_id: int, start: datetime, duration_s: 
     return [{"code": "RECORDING_OVERLAP", "message": "같은 카메라에 녹화 시간이 겹치는 영상이 있어요.", "related_video_ids": ids}]
 
 
+def _mark_video_publish_failed(db: Session, video_id: int, task_id, idem: Idempotency, out: dict):
+    v = db.get(Video, video_id)
+    if v is not None and v.task_id == task_id:
+        v.status = "failed"
+        v.stage = "failed"
+        v.error_code = QUEUE_PUBLISH_ERROR_CODE
+        v.error_message = QUEUE_PUBLISH_ERROR_MSG
+        v.updated_at = utcnow()
+    response = idem.update(202, {**out, "status": "failed"})
+    db.commit()
+    return response
+
+
 def _create_video(db: Session, request: Request, auth: AuthContext, *, camera_id: int, case_id: int | None,
-                  recorded_start_at: datetime, stored, ext: str, idem: Idempotency, audit_action: str):
-    try:
-        probe = probe_video(abs_path(stored.rel))
-    except ApiError:
-        remove_quietly(stored.rel)
-        raise
+                  recorded_start_at: datetime, stored, ext: str, probe, idem: Idempotency, audit_action: str):
     warnings = _overlap_warnings(db, camera_id, recorded_start_at, probe.duration_s)
     days = db.get(RetentionPolicy, 1).video_retention_days
     video = Video(camera_id=camera_id, case_id=case_id, uploaded_by=auth.user.id, file_path=stored.rel,
@@ -104,20 +122,34 @@ def _create_video(db: Session, request: Request, auth: AuthContext, *, camera_id
     db.flush()
     task = new_task(db, "video_analysis", created_by=auth.user.id, case_id=case_id, video_id=video.id)
     video.task_id = task.id
-    final = abs_path(f"videos/{video.id}/source{ext}")
+    video_id, task_id = video.id, task.id
+    final = abs_path(f"videos/{video_id}/source{ext}")
     final.parent.mkdir(parents=True, exist_ok=True)
     abs_path(stored.rel).replace(final)
-    video.file_path = f"videos/{video.id}/source{ext}"
-    record_audit(db, request, auth.user, audit_action, "video", video.id, case_id=case_id)
-    out = dump(S.VideoAccepted, {"video_id": video.id, "task_id": task.id, "status": "queued", "progress": 0,
-                                 "status_url": f"/api/tasks/{task.id}", "warnings": warnings})
+    video.file_path = f"videos/{video_id}/source{ext}"
+    record_audit(db, request, auth.user, audit_action, "video", video_id, case_id=case_id)
+    out = dump(S.VideoAccepted, {"video_id": video_id, "task_id": task_id, "status": "queued", "progress": 0,
+                                 "status_url": f"/api/tasks/{task_id}", "warnings": warnings})
     response = idem.complete(202, out)
-    db.commit()
-    publish(db, task, {"video_id": video.id})
+    try:
+        db.commit()
+    except Exception:
+        remove_quietly(f"videos/{video_id}")
+        raise
+    if not publish(db, task, {"video_id": video_id}):
+        return _mark_video_publish_failed(db, video_id, task_id, idem, out)
     return response
 
 
 # ---------------------------------------------------------------- 전역 녹화 영상
+def _check_global_camera(db: Session, camera_id: int) -> None:
+    node = db.get(Node, camera_id)
+    if node is None or node.kind != "camera" or db.get(Camera, camera_id) is None:
+        raise ApiError(422, "CAMERA_NOT_FOUND", "카메라를 찾을 수 없어요.", fields=[{"field": "camera_id", "code": "unknown", "message": "없는 카메라"}])
+    if node.scope != "global":
+        raise ApiError(409, "CASE_CAMERA_NOT_ALLOWED", "사건 전용 카메라는 사건 영상 추가로 올려 주세요.")
+
+
 @router.post("/api/videos", status_code=202, response_model=S.VideoAccepted, tags=["관리자·녹화 영상"], summary="녹화 영상 업로드·분석 접수")
 def upload_recorded_video(
     request: Request,
@@ -127,21 +159,25 @@ def upload_recorded_video(
     auth: AuthContext = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """전역 카메라만. 원본 저장 → DB 확정 → 큐에는 video_id만 보낸다."""
+    """전역 카메라만. 원본 저장·검사(트랜잭션 밖) → DB 확정 → 큐에는 video_id만 보낸다."""
     _check_recorded_start(recorded_start_at)
-    node = db.get(Node, camera_id)
-    if node is None or node.kind != "camera" or db.get(Camera, camera_id) is None:
-        raise ApiError(422, "CAMERA_NOT_FOUND", "카메라를 찾을 수 없어요.", fields=[{"field": "camera_id", "code": "unknown", "message": "없는 카메라"}])
-    if node.scope != "global":
-        raise ApiError(409, "CASE_CAMERA_NOT_ALLOWED", "사건 전용 카메라는 사건 영상 추가로 올려 주세요.")
-    stored, ext = _receive_file(db, file)
-    fp = request_fingerprint({"camera_id": camera_id, "recorded_start_at": recorded_start_at.isoformat()}, files=[stored.sha256])
-    idem = Idempotency.begin(db, request, auth.user, "upload_recorded_video", fp)
-    if idem.replay:
+    _check_global_camera(db, camera_id)
+    limit = db.get(SystemSettings, 1).max_upload_bytes
+    db.rollback()  # 파일 저장·ffprobe 동안 DB 트랜잭션과 연결을 점유하지 않는다
+
+    stored, ext, probe = _receive_and_probe(limit, file)
+    try:
+        _check_global_camera(db, camera_id)
+        fp = request_fingerprint({"camera_id": camera_id, "recorded_start_at": recorded_start_at.isoformat()}, files=[stored.sha256])
+        idem = Idempotency.begin(db, request, auth.user, "upload_recorded_video", fp)
+        if idem.replay:
+            remove_quietly(stored.rel)
+            return idem.replay
+        return _create_video(db, request, auth, camera_id=camera_id, case_id=None, recorded_start_at=recorded_start_at,
+                             stored=stored, ext=ext, probe=probe, idem=idem, audit_action="VIDEO_UPLOAD")
+    except Exception:
         remove_quietly(stored.rel)
-        return idem.replay
-    return _create_video(db, request, auth, camera_id=camera_id, case_id=None, recorded_start_at=recorded_start_at,
-                         stored=stored, ext=ext, idem=idem, audit_action="VIDEO_UPLOAD")
+        raise
 
 
 def _video_filters(stmt, *, camera_id=None, status=None, recorded_from=None, recorded_to=None):
@@ -169,7 +205,7 @@ def list_videos(
     cursor: str | None = CursorParam,
     limit: int = LimitParam,
     camera_id: int | None = Query(None, ge=1),
-    status: str | None = Query(None, pattern="^(queued|running|done|failed)$"),
+    status: str | None = Query(None, pattern=VIDEO_STATUS_PATTERN),
     recorded_from: datetime | None = None,
     recorded_to: datetime | None = None,
     scope: str = Query("global", pattern="^(global|case|all)$"),
@@ -228,7 +264,28 @@ def retry_analysis(video_id: int, body: S.VideoRetryRequest, request: Request, a
     if video.status == "done":
         raise ApiError(409, "ANALYSIS_ALREADY_DONE", "이미 분석이 끝난 영상이에요.")
     if video.status != "failed":
-        raise ApiError(409, "QUERY_UPDATE_IN_PROGRESS", "분석 중인 영상이에요.")
+        # A2: running은 심박 기준(5분), queued는 선행 running 부재 시에만 정체 복구 허용(정상 대기 오판 방지)
+        old_task = db.get(Task, video.task_id) if video.task_id else None
+        now = utcnow()
+        last_touch = video.heartbeat_at or video.updated_at or video.created_at
+        stale_or_failed = is_task_stale(
+            db,
+            old_task,
+            now=now,
+            running_timeout=STALE_RUNNING,
+            fallback_status=video.status,
+            fallback_last_touch=last_touch,
+        )
+        if not stale_or_failed:
+            raise ApiError(409, "VIDEO_ANALYSIS_IN_PROGRESS", "분석 중인 영상이에요.")
+        if old_task is not None and old_task.status in ("queued", "running"):
+            old_task.status, old_task.stage, old_task.updated_at = "failed", "failed", now
+            old_task.error = {
+                "code": "TASK_STALE_TIMEOUT",
+                "message": "영상 분석 작업이 오래 멈춰 재처리를 위해 실패로 전환했어요.",
+                "retryable": True,
+            }
+            best_effort_revoke(old_task.id)
     tracklet_ids = select(Tracklet.id).where(Tracklet.video_id == video.id)
     if db.scalar(select(func.count()).select_from(Decision).where(Decision.tracklet_id.in_(tracklet_ids))):
         raise ApiError(409, "RESULT_REFERENCED", "판단 기록이 있는 분석 결과라 다시 분석할 수 없어요.")
@@ -239,13 +296,17 @@ def retry_analysis(video_id: int, body: S.VideoRetryRequest, request: Request, a
     video.status, video.stage, video.progress = "queued", "queued", 0
     video.processed_samples, video.total_samples, video.skipped_samples = 0, None, 0
     video.error_code = video.error_message = None
+    video.heartbeat_at = None
     video.updated_at = utcnow()
     record_audit(db, request, auth.user, "VIDEO_REANALYZE", "video", video.id, case_id=video.case_id)
     out = dump(S.VideoAccepted, {"video_id": video.id, "task_id": task.id, "status": "queued", "progress": 0,
                                  "status_url": f"/api/tasks/{task.id}", "warnings": video.warnings})
     response = idem.complete(202, out)
+    task_id = task.id
     db.commit()
-    publish(db, task, {"video_id": video.id})
+    remove_quietly(f"tracklets/{video_id}")  # A6: 이전 시도의 잔여 썸네일 정리
+    if not publish(db, task, {"video_id": video_id}):
+        return _mark_video_publish_failed(db, video_id, task_id, idem, out)
     return response
 
 
@@ -482,34 +543,47 @@ def upload_case_video(
     db: Session = Depends(get_db),
 ):
     """사설 CCTV·블랙박스 등. 같은 트랜잭션에서 사건 전용 카메라 노드와 영상을 만든다(다른 사건·전역 지도·감시에서 제외)."""
-    case = load_case(db, auth, case_id, for_update=True)
+    case = load_case(db, auth, case_id)
     ensure_case_open(case)
     _check_recorded_start(recorded_start_at)
     if not db.scalar(select(func.count()).select_from(Node).where(Node.scope == "global")):
         raise ApiError(409, "NO_MAP_NODES", "지도에 카메라·보조지점이 없어 도보 경로를 계산할 수 없어요.")
-    stored, ext = _receive_file(db, file)
-    fields = {"longitude": longitude, "latitude": latitude, "direction_deg": direction_deg,
-              "recorded_start_at": recorded_start_at.isoformat(), "camera_name": camera_name.strip()}
-    idem = Idempotency.begin(db, request, auth.user, f"upload_case_video:{case_id}", request_fingerprint(fields, files=[stored.sha256]))
-    if idem.replay:
+    limit = db.get(SystemSettings, 1).max_upload_bytes
+    db.rollback()  # 파일 저장·ffprobe 동안 사건 행 잠금과 DB 연결을 점유하지 않는다
+
+    stored, ext, probe = _receive_and_probe(limit, file)
+    try:
+        case = load_case(db, auth, case_id, for_update=True)
+        ensure_case_open(case)
+        if not db.scalar(select(func.count()).select_from(Node).where(Node.scope == "global")):
+            raise ApiError(409, "NO_MAP_NODES", "지도에 카메라·보조지점이 없어 도보 경로를 계산할 수 없어요.")
+        fields = {"longitude": longitude, "latitude": latitude, "direction_deg": direction_deg,
+                  "recorded_start_at": recorded_start_at.isoformat(), "camera_name": camera_name.strip()}
+        idem = Idempotency.begin(db, request, auth.user, f"upload_case_video:{case_id}", request_fingerprint(fields, files=[stored.sha256]))
+        if idem.replay:
+            remove_quietly(stored.rel)
+            return idem.replay
+        node = Node(kind="camera", name=camera_name.strip(), scope="case", case_id=case.id,
+                    location=point_ewkt({"type": "Point", "coordinates": [longitude, latitude]}))
+        db.add(node)
+        db.flush()
+        node_id = node.id
+        db.add(Camera(node_id=node_id, heading_deg=direction_deg, fov_deg=90.0, edge_node_map={}))  # 화각 입력은 받지 않는다(요청서 3.7)
+        db.flush()
+        walk = new_task(db, "walk_graph_recalculation", created_by=auth.user.id, case_id=case.id)
+        response = _create_video(db, request, auth, camera_id=node_id, case_id=case.id, recorded_start_at=recorded_start_at,
+                                 stored=stored, ext=ext, probe=probe, idem=idem, audit_action="CASE_VIDEO_UPLOAD")
+    except Exception:
         remove_quietly(stored.rel)
-        return idem.replay
-    node = Node(kind="camera", name=camera_name.strip(), scope="case", case_id=case.id,
-                location=point_ewkt({"type": "Point", "coordinates": [longitude, latitude]}))
-    db.add(node)
-    db.flush()
-    db.add(Camera(node_id=node.id, heading_deg=direction_deg, fov_deg=90.0, edge_node_map={}))  # 화각 입력은 받지 않는다(요청서 3.7)
-    db.flush()
-    walk = new_task(db, "walk_graph_recalculation", created_by=auth.user.id, case_id=case.id)
-    response = _create_video(db, request, auth, camera_id=node.id, case_id=case.id, recorded_start_at=recorded_start_at,
-                             stored=stored, ext=ext, idem=idem, audit_action="CASE_VIDEO_UPLOAD")
-    publish(db, walk, {"node_ids": [node.id], "include_manual": False})
+        raise
+    if not publish(db, walk, {"node_ids": [node_id], "include_manual": False}):
+        logger.warning("Walk graph recalculation publish failed for case=%s node=%s task=%s", case_id, node_id, walk.id)
     return response
 
 
 @router.get("/api/cases/{case_id}/videos", response_model=S.VideoPage, tags=["사건 영상"], summary="사건에 추가한 영상 목록")
 def list_case_videos(case_id: int, cursor: str | None = CursorParam, limit: int = LimitParam,
-                     status: str | None = Query(None, pattern="^(queued|running|done|failed)$"),
+                     status: str | None = Query(None, pattern=VIDEO_STATUS_PATTERN),
                      auth: AuthContext = Depends(require_user), db: Session = Depends(get_db)):
     load_case(db, auth, case_id)
     stmt = _video_filters(select(Video).where(Video.case_id == case_id), status=status)

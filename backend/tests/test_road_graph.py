@@ -150,3 +150,117 @@ def _road_mode_flow(db):
     db.flush()
     assert db.get(SystemSettings, 1).road_map_bbox == [33.999, 125.999, 34.0011, 126.0021]
     assert load_graph(db).road_bbox == (33.999, 125.999, 34.0011, 126.0021)
+
+
+def test_campus_road_graph_and_camera_routes_avoid_buildings():
+    """캠퍼스 수치지도 보행 그래프와 카메라 부착 경로는 건물을 관통하지 않고 건물 사이 길로 이어진다."""
+    from app.campus_buildings import polyline_hits_building
+    from app.campus_road_import import build_campus_road_graph
+    from app.walkgraph import WALK_SPEED_MPS
+
+    cg = build_campus_road_graph()
+    assert len(cg["nodes"]) > 500 and len(cg["edges"]) > 1000
+    for _, _, _, coords in cg["edges"]:
+        assert not polyline_hits_building([(c[0], c[1]) for c in coords])
+
+    g = Graph(road_mode=True)
+    for idx, pt in cg["nodes"].items():
+        g.nodes[-(idx + 1)] = pt
+        g.kinds[-(idx + 1)] = "road"
+    for ei, (u, v, d, coords) in enumerate(cg["edges"], 1):
+        g.add_edge(EdgeInfo(-ei, -(u + 1), -(v + 1), d, d, d / WALK_SPEED_MPS, [(c[0], c[1]) for c in coords]))
+
+    # 공과대학4호관 남쪽 외벽(Node 5) ↔ 서쪽 외벽(Node 2, Node 1), 인문대 앞(Node 3)
+    cams = {
+        1: (126.437748, 34.913019),
+        2: (126.437781, 34.912933),
+        3: (126.436097, 34.911235),
+        5: (126.437703, 34.912433),
+    }
+    for cid, pt in cams.items():
+        g.nodes[cid], g.kinds[cid] = pt, "camera"
+        assert attach_to_road(g, cid)
+
+    for a, b in ((3, 5), (5, 2), (2, 1), (5, 1), (3, 2)):
+        _, prev = dijkstra(g, a)
+        pn = path_nodes(prev, b)
+        assert pn is not None and len(pn) >= 2
+        line = path_line(g, pn)
+        assert len(line) >= 2
+        assert not polyline_hits_building(line), f"route {a}->{b} hits a building"
+
+
+def test_colocated_cameras_attach_to_road_independently_and_do_not_block_each_other():
+    """A3: 같은 좌표에 카메라 2대가 있어도 서로 직접 붙지 않고 각자 도로 노드에만 붙는다."""
+    from app.walkgraph import camera_block_nodes
+
+    g = road_graph()
+    same_pt = (LON0 + 0.0005, LAT0)
+    g.nodes[1], g.kinds[1] = same_pt, "camera"
+    g.nodes[2], g.kinds[2] = same_pt, "camera"
+    assert attach_to_road(g, 1) and attach_to_road(g, 2)
+    assert all(g.kinds[nbr] == "road" for nbr, _ in g.adj[2])
+    blocked = camera_block_nodes(g, {2})
+    assert 2 in blocked and 1 not in blocked
+
+
+def test_parallel_edges_select_shortest_effective_for_distance_and_path_line():
+    """A4: 두 노드 사이에 도로 간선과 보정 간선이 함께 있으면 Dijkstra와 raw_distance·path_line이 같은 간선을 쓴다."""
+    from app.walkgraph import raw_distance
+
+    g = Graph()
+    g.nodes = {1: (LON0, LAT0), 2: (LON0 + 0.001, LAT0)}
+    g.kinds = {1: "camera", 2: "camera"}
+    road_line = [(LON0, LAT0), (LON0 + 0.0005, LAT0 + 0.0002), (LON0 + 0.001, LAT0)]
+    manual_line = [(LON0, LAT0), (LON0 + 0.001, LAT0)]
+    g.add_edge(EdgeInfo(-1, 1, 2, 88.8, 88.8, 74.0, road_line))
+    g.add_edge(EdgeInfo(10, 1, 2, 60.0, 60.0, 50.0, manual_line))
+    dist, prev = dijkstra(g, 1)
+    pn = path_nodes(prev, 2)
+    assert dist[2] == 60.0
+    assert raw_distance(g, pn) == 60.0
+    assert path_line(g, pn) == manual_line
+
+
+def test_long_spur_camera_does_not_block_distant_road_node():
+    """A5: 길에서 ATTACH_ON_ROAD_M(30m) 넘게 떨어진 카메라 연결선 끝은 도로 노드를 막지 않는다."""
+    from app.walkgraph import camera_block_nodes
+
+    g = road_graph()
+    g.nodes[13], g.kinds[13] = (LON0 + 0.0005, LAT0 + 0.0006), "camera"  # 길에서 약 67m
+    assert attach_to_road(g, 13)
+    blocked = camera_block_nodes(g, {13})
+    assert blocked == {13}  # 먼 도로 교차점은 차단하지 않는다
+
+
+def test_road_mode_direction_consistency_and_area_exit_penalty():
+    """A2: 길 지도 방식(음수 도로 노드)에서도 이탈 방향 일치/불일치가 정확히 판정된다."""
+    from datetime import datetime, timezone
+    from app.area_algo import penalized_distances
+    from app.search_algo import Anchor, CandidateRow, route_consistency
+
+    g = road_graph()
+    # 교차점(-2) 기준: 중심 카메라 10, 동쪽(-4)에 카메라 20(이탈 방향), 서쪽(-1)에 카메라 30(반대 방향)
+    g.nodes[10], g.kinds[10] = (LON0 + 0.001, LAT0), "camera"
+    g.nodes[20], g.kinds[20] = (LON0 + 0.0018, LAT0), "camera"
+    g.nodes[30], g.kinds[30] = (LON0 + 0.0002, LAT0), "camera"
+    assert attach_to_road(g, 10) and attach_to_road(g, 20) and attach_to_road(g, 30)
+
+    dist, prev = dijkstra(g, 10)
+    pdist = penalized_distances(dist, prev, 10, exit_node=20, graph=g)
+    # 동쪽(20)은 이탈 방향이라 벌점 없음(1.0x), 서쪽(30)은 반대 방향이라 1.5x 벌점
+    assert pdist[20] == pytest.approx(dist[20])
+    assert pdist[30] == pytest.approx(dist[30] * 1.5)
+
+    t0 = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
+    anchor = Anchor(node_id=10, time=t0, direction="forward", exit_node_id=20)
+    from app.walkgraph import first_road_branch_node
+    ref_branch = first_road_branch_node(g, path_nodes(prev, 20))
+    row_east = CandidateRow(1, 20, t0, t0, None, None, 0.9)
+    row_west = CandidateRow(2, 30, t0, t0, None, None, 0.9)
+    assert route_consistency(anchor, path_nodes(prev, 20), row_east, graph=g, ref_branch=ref_branch) is True
+    assert route_consistency(anchor, path_nodes(prev, 30), row_west, graph=g, ref_branch=ref_branch) is False
+    # 그래프에 없는(미연결) 이탈 노드는 억지 False 대신 None
+    anchor_unknown = Anchor(node_id=10, time=t0, direction="forward", exit_node_id=9999)
+    assert route_consistency(anchor_unknown, path_nodes(prev, 30), row_west, graph=g) is None
+

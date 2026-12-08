@@ -8,9 +8,24 @@ __pycache__/
 !.env.example
 
 # LEFT 백엔드
-data/
+/data/
 .pytest_cache/
 .venv*/
 backend/.localdev/
 # 서버에서 받는 frontend 브랜치 작업 폴더(scripts/left.sh frontend)
 /frontend/
+
+# 서버 운영/백업/로컬 전용 파일 (외부 노출 금지)
+SERVICE_ARCHITECTURE.md
+AGENTS.md
+backups/
+*.dump
+*.sql.gz
+compose.override.yaml
+compose.yaml.before-*
+media-before-copy/
+settings-from-left.json
+MNU_3D_Campus_Local/
+
+db/
+모델벤치/

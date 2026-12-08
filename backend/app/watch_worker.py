@@ -19,13 +19,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.config import get_settings
+from app.constants import DEFAULT_WALK_SPEED_MPS, WATCH_CONFIG_CHANNEL, watch_heartbeat_key
 from app.db import session_scope
+from app.errors import ApiError
 from app.media import abs_path, rel_path
-from app.models import Camera, Case, Node, SystemSettings, WatchAlert, WatchCoverage
+from app.models import Camera, Case, Decision, Node, RoadEdge, RouteEdge, SystemSettings, WatchAlert, WatchCoverage
 from app.search_algo import minutes
 
 log = logging.getLogger("watch")
@@ -34,6 +36,16 @@ EVAL_AFTER_FRAMES = 3  # 트랙이 이만큼 보이면 한 번 평가
 HEARTBEAT_TTL = 30
 COVERAGE_EVERY_S = 10.0  # 감시 시간대 기록을 늘리는 간격
 COVERAGE_GAP_S = 20.0  # 이보다 오래 끊기면 새 구간(그 사이는 본 시간에서 빠진다)
+RUNNER_JOIN_TIMEOUT_S = 5.0
+RUNNER_BACKOFF_BASE_S = 5.0
+RUNNER_BACKOFF_MAX_S = 60.0
+
+
+def restart_backoff_s(fail_count: int) -> float:
+    """A8: 감시 스레드 연속 실패 횟수에 따른 지수 백오프(5s → 10s → 20s → 40s → 최대 60s)."""
+    if fail_count <= 0:
+        return 0.0
+    return min(RUNNER_BACKOFF_MAX_S, RUNNER_BACKOFF_BASE_S * (2 ** (fail_count - 1)))
 
 
 # ---------------------------------------------------------------- 순수 함수(테스트 대상)
@@ -117,7 +129,52 @@ class Config:
     cases: list[WatchCase] = field(default_factory=list)
     cameras: dict[int, Source] = field(default_factory=dict)  # 카메라 id → 입력(시연용 영상이 스트림 주소보다 먼저)
     high: float | None = None
-    dist: dict[tuple[int, int], float] = field(default_factory=dict)  # (출발 노드, 카메라) → 유효 거리
+    dist: dict[tuple[int, int, int], float] = field(default_factory=dict)  # (사건 id, 출발 노드, 카메라) → 유효 거리
+
+
+def _max_speed_for(settings: SystemSettings, person_type: str) -> float:
+    from app.tracking_common import walking_preset
+
+    try:
+        _, max_speed = walking_preset(settings, person_type)
+        return max_speed
+    except ApiError:
+        presets = settings.walking_speed_presets or []
+        for p in presets:
+            if p.get("person_type") == "adult" and p.get("max_speed_mps"):
+                return float(p["max_speed_mps"])
+        if presets and presets[0].get("max_speed_mps"):
+            return float(presets[0]["max_speed_mps"])
+        return DEFAULT_WALK_SPEED_MPS * 1.5  # 성인 기본 최대 속도(1.8 m/s)
+
+
+def config_fingerprint() -> tuple:
+    """감시 설정(사건·확정 판단·카메라·도보 그래프·시스템 설정) 변경 여부를 1회 경량 쿼리로 확인."""
+    with session_scope() as db:
+        watched = (Case.status == "open") & Case.watch_enabled & (Case.query_status == "ready")
+        row = db.execute(
+            select(
+                select(func.count()).select_from(Case).where(watched).scalar_subquery(),
+                select(func.sum(Case.version)).where(watched).scalar_subquery(),
+                select(func.max(Case.updated_at)).where(watched).scalar_subquery(),
+                select(func.count()).select_from(Decision).where(
+                    Decision.status == "active", Decision.verdict == "confirmed"
+                ).scalar_subquery(),
+                select(func.max(Decision.id)).where(
+                    Decision.status == "active", Decision.verdict == "confirmed"
+                ).scalar_subquery(),
+                select(func.count()).select_from(Node).scalar_subquery(),
+                select(func.sum(Node.version)).scalar_subquery(),
+                select(func.max(Node.updated_at)).scalar_subquery(),
+                select(func.count()).select_from(RoadEdge).scalar_subquery(),
+                select(func.max(RoadEdge.id)).scalar_subquery(),
+                select(func.count()).select_from(RouteEdge).scalar_subquery(),
+                select(func.sum(RouteEdge.version)).scalar_subquery(),
+                select(SystemSettings.version).where(SystemSettings.id == 1).scalar_subquery(),
+                select(SystemSettings.updated_at).where(SystemSettings.id == 1).scalar_subquery(),
+            )
+        ).one()
+        return tuple(row)
 
 
 def load_config() -> Config:
@@ -134,19 +191,20 @@ def load_config() -> Config:
                 cfg.cameras[cam.node_id] = Source(str(abs_path(cam.live_video_path)), cam.live_starts_at, cam.live_duration_s)
             else:
                 cfg.cameras[cam.node_id] = Source(cam.stream_url)
-        graph = load_graph(db)
         for case in db.scalars(select(Case).where(Case.status == "open", Case.watch_enabled, Case.query_status == "ready")).all():
-            speeds = {p["person_type"]: p["max_speed_mps"] for p in settings.walking_speed_presets or []}
+            max_speed = _max_speed_for(settings, case.person_type)
             route = active_route_decisions(db, case.id)
             last = route[-1] if route else None
             wc = WatchCase(case.id, [float(x) for x in case.query_embedding], case.similarity_threshold,
-                           float(speeds.get(case.person_type, 1.5)), last.camera_id if last else case.origin_node_id,
+                           max_speed, last.camera_id if last else case.origin_node_id,
                            last.observed_end_at if last else case.last_seen_at)
+            # A9: 사건별 그래프를 불러 사건 전용 최초 목격 노드·카메라까지 포함한다(전역 그래프는 메모리 캐시 재사용)
+            graph = load_graph(db, case.id)
             if wc.last_camera in graph.nodes:
                 dist, _ = dijkstra(graph, wc.last_camera)
                 for cam in cfg.cameras:
                     if cam in dist:
-                        cfg.dist[(wc.last_camera, cam)] = dist[cam]
+                        cfg.dist[(case.id, wc.last_camera, cam)] = dist[cam]
             cfg.cases.append(wc)
     return cfg
 
@@ -154,22 +212,26 @@ def load_config() -> Config:
 def save_alert(wc: WatchCase, camera_id: int, session_id, track_no: int, score: float, level: str, crop, cv2, high,
                cfg: Config, model_name: str) -> None:
     now = datetime.now(timezone.utc)
-    d = cfg.dist.get((wc.last_camera, camera_id))
+    d = cfg.dist.get((wc.case_id, wc.last_camera, camera_id))
     min_travel = None if d is None else d / wc.max_speed
     available = None if wc.last_time is None else (now - wc.last_time).total_seconds()
     reason = alert_reason(score, wc.threshold, model_name, min_travel_s=min_travel, available_s=available)
     path = abs_path(f"alerts/{wc.case_id}/{uuid4().hex}.jpg")
     path.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(path), crop)
-    with session_scope() as db:
-        result = db.execute(insert(WatchAlert).values(
-            case_id=wc.case_id, camera_id=camera_id, detected_at=now, score=round(score, 4), level=level,
-            snapshot_path=rel_path(path), reason=reason, stream_session_id=session_id, stream_track_no=track_no,
-        ).on_conflict_do_nothing(constraint="watch_alerts_track_key"))
-        if result.rowcount == 0:
-            path.unlink(missing_ok=True)
-        else:
-            log.info("alert case=%s camera=%s score=%.3f level=%s", wc.case_id, camera_id, score, level)
+    try:
+        with session_scope() as db:
+            result = db.execute(insert(WatchAlert).values(
+                case_id=wc.case_id, camera_id=camera_id, detected_at=now, score=round(score, 4), level=level,
+                snapshot_path=rel_path(path), reason=reason, stream_session_id=session_id, stream_track_no=track_no,
+            ).on_conflict_do_nothing(constraint="watch_alerts_track_key"))
+            if result.rowcount == 0:
+                path.unlink(missing_ok=True)
+            else:
+                log.info("alert case=%s camera=%s score=%.3f level=%s", wc.case_id, camera_id, score, level)
+    except Exception:
+        path.unlink(missing_ok=True)
+        log.exception("알림 DB 저장 실패로 스냅샷을 정리했어요(case=%s camera=%s)", wc.case_id, camera_id)
 
 
 # ---------------------------------------------------------------- 카메라 스레드
@@ -186,6 +248,8 @@ class CameraRunner(threading.Thread):
         self.seen: dict[int, int] = {}
         self.best: dict[int, tuple[float, object]] = {}
         self.last_coverage = 0.0
+        self.failed = False
+        self.started_at = time.monotonic()
 
     def heartbeat(self, status: str, reason: str | None = None, last_frame: datetime | None = None) -> None:
         self.seq += 1
@@ -195,7 +259,7 @@ class CameraRunner(threading.Thread):
                    "heartbeat_at": datetime.now(timezone.utc).isoformat(),
                    "last_frame_at": last_frame.isoformat() if last_frame else None}
         try:
-            self.redis.set(f"watch:camera:{self.camera_id}", json.dumps(payload), ex=HEARTBEAT_TTL)
+            self.redis.set(watch_heartbeat_key(self.camera_id), json.dumps(payload), ex=HEARTBEAT_TTL)
         except Exception:
             pass
 
@@ -252,41 +316,51 @@ class CameraRunner(threading.Thread):
                                m["encoder"].model_id)
 
     def run(self) -> None:
-        m = self.models_factory()
-        tracker_cfg = abs_path(f"watch/bytetrack-{self.camera_id}.yaml")
-        tracker_cfg.parent.mkdir(parents=True, exist_ok=True)
-        tracker_cfg.write_text(json.dumps(dict(tracker_type="bytetrack", track_high_thresh=.25, track_low_thresh=.1,
-                                               new_track_thresh=.25, track_buffer=60, match_thresh=.8, fuse_score=True)))
-        if self.src.live:
-            self.run_live(m, tracker_cfg)
-        else:
-            self.run_stream(m, tracker_cfg)
-        self.heartbeat("stopped")
+        reason: str | None = None
+        try:
+            m = self.models_factory()
+            tracker_cfg = abs_path(f"watch/bytetrack-{self.camera_id}.yaml")
+            tracker_cfg.parent.mkdir(parents=True, exist_ok=True)
+            tracker_cfg.write_text(json.dumps(dict(tracker_type="bytetrack", track_high_thresh=.25, track_low_thresh=.1,
+                                                   new_track_thresh=.25, track_buffer=60, match_thresh=.8, fuse_score=True)))
+            if self.src.live:
+                self.run_live(m, tracker_cfg)
+            else:
+                self.run_stream(m, tracker_cfg)
+        except Exception:
+            self.failed = True
+            reason = "RUNNER_ERROR"
+            log.exception("감시 스레드 오류로 종료됐어요(카메라 %s)", self.camera_id)
+        finally:
+            self.heartbeat("stopped", reason)
 
     def run_stream(self, m: dict, tracker_cfg) -> None:
         cv2 = m["cv2"]
         while not self.stop_event.is_set():
             cap = cv2.VideoCapture(self.source())
             if not cap.isOpened():
+                cap.release()
                 self.heartbeat("reconnecting", "STREAM_OPEN_FAILED")
                 self.stop_event.wait(5)
                 continue
-            fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-            step = max(1, round(fps / SAMPLE_FPS))
-            frame_no, last_beat = 0, 0.0
-            while not self.stop_event.is_set():
-                ok, frame = cap.read()
-                if not ok:
-                    break  # 파일이면 처음부터 다시(반복 재생), 스트림이면 재연결
-                frame_no += 1
-                if frame_no % step:
-                    continue
-                now = time.monotonic()
-                if now - last_beat > 2:
-                    self.heartbeat("watching", last_frame=datetime.now(timezone.utc))
-                    last_beat = now
-                self.process(m, frame, tracker_cfg)
-            cap.release()
+            try:
+                fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+                step = max(1, round(fps / SAMPLE_FPS))
+                frame_no, last_beat = 0, 0.0
+                while not self.stop_event.is_set():
+                    ok, frame = cap.read()
+                    if not ok:
+                        break  # 파일이면 처음부터 다시(반복 재생), 스트림이면 재연결
+                    frame_no += 1
+                    if frame_no % step:
+                        continue
+                    now = time.monotonic()
+                    if now - last_beat > 2:
+                        self.heartbeat("watching", last_frame=datetime.now(timezone.utc))
+                        last_beat = now
+                    self.process(m, frame, tracker_cfg)
+            finally:
+                cap.release()
             if not self.source().startswith(("rtsp", "http")):
                 # 반복 재생마다 새 세션(같은 트랙 번호 재사용 대비)
                 self.session_id, self.evaluated, self.seen, self.best = uuid4(), set(), {}, {}
@@ -307,67 +381,142 @@ class CameraRunner(threading.Thread):
                 continue
             cap = cv2.VideoCapture(self.source())
             if not cap.isOpened():
+                cap.release()
                 self.heartbeat("reconnecting", "STREAM_OPEN_FAILED")
                 self.stop_event.wait(5)
                 continue
-            cap.set(cv2.CAP_PROP_POS_MSEC, value * 1000)
-            next_sample, last_beat = value, 0.0
-            while not self.stop_event.is_set():
-                target = (datetime.now(timezone.utc) - src.starts_at).total_seconds()
-                pos = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000  # 다음에 읽을 장면의 영상 안 시각
-                if pos > target:  # 실시간보다 앞서면 기다린다
-                    self.stop_event.wait(min(pos - target, 0.5))
-                    continue
-                if target - pos > 1.0:  # 처리가 밀리면 장면을 풀지 않고 건너뛴다
-                    if not cap.grab():
+            try:
+                cap.set(cv2.CAP_PROP_POS_MSEC, value * 1000)
+                next_sample, last_beat = value, 0.0
+                while not self.stop_event.is_set():
+                    target = (datetime.now(timezone.utc) - src.starts_at).total_seconds()
+                    pos = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000  # 다음에 읽을 장면의 영상 안 시각
+                    if pos > target:  # 실시간보다 앞서면 기다린다
+                        self.stop_event.wait(min(pos - target, 0.5))
+                        continue
+                    if target - pos > 1.0:  # 처리가 밀리면 장면을 풀지 않고 건너뛴다
+                        if not cap.grab():
+                            break
+                        continue
+                    ok, frame = cap.read()
+                    if not ok:
                         break
-                    continue
-                ok, frame = cap.read()
-                if not ok:
-                    break
-                if pos < next_sample:
-                    continue
-                next_sample = pos + 1 / SAMPLE_FPS
-                now = time.monotonic()
-                if now - last_beat > 2:
-                    self.heartbeat("watching", last_frame=src.starts_at + timedelta(seconds=pos))
-                    last_beat = now
-                self.process(m, frame, tracker_cfg)
-            cap.release()
+                    if pos < next_sample:
+                        continue
+                    next_sample = pos + 1 / SAMPLE_FPS
+                    now = time.monotonic()
+                    if now - last_beat > 2:
+                        self.heartbeat("watching", last_frame=src.starts_at + timedelta(seconds=pos))
+                        last_beat = now
+                    self.process(m, frame, tracker_cfg)
+            finally:
+                cap.release()
             done = not self.stop_event.is_set()  # 영상을 끝까지 읽었다 → 반복하지 않는다
+
+
+def _stop_runner(runner: CameraRunner, timeout: float = RUNNER_JOIN_TIMEOUT_S) -> None:
+    """A10: 이전 감시 스레드 종료를 기다린 뒤 교체해 동일 카메라 중복 실행을 막는다."""
+    runner.stop_event.set()
+    if runner.is_alive():
+        runner.join(timeout=timeout)
+        if runner.is_alive():
+            log.warning("이전 감시 스레드 종료 대기 시간(%.1fs) 초과(카메라 %s)", timeout, runner.camera_id)
+
+
+def _subscribe_pubsub(redis_client):
+    try:
+        ps = redis_client.pubsub(ignore_subscribe_messages=True)
+        ps.subscribe(WATCH_CONFIG_CHANNEL)
+        return ps
+    except Exception:
+        log.warning("Redis pubsub 구독 실패 — 다음 주기에 재시도합니다", exc_info=True)
+        return None
 
 
 def main() -> None:
     import redis
 
-    from app.analysis import load_models
+    from app.analysis import load_models, verify_yolo_weights
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    try:
+        wpath, wdigest = verify_yolo_weights()
+        log.info("YOLO 가중치 무결성 확인 완료: %s (%s...)", wpath, wdigest[:12])
+    except Exception:
+        log.exception("감시 워커 시작 시 YOLO 가중치 검증 실패")
     r = redis.Redis.from_url(get_settings().redis_url)
     shared = {"config": Config()}
     runners: dict[int, CameraRunner] = {}
-    pubsub = r.pubsub(ignore_subscribe_messages=True)
-    pubsub.subscribe("watch.config_changed")
+    fail_counts: dict[int, int] = {}
+    next_retry_at: dict[int, float] = {}
+    pubsub = _subscribe_pubsub(r)
+    last_fp: tuple | None = None
+    force_reload = True
     while True:
         try:
-            cfg = load_config()
+            fp = config_fingerprint()
+            if force_reload or fp != last_fp:
+                cfg = load_config()
+                shared["config"] = cfg
+                last_fp = fp
+                force_reload = False
+            else:
+                cfg = shared["config"]
         except Exception:
             log.exception("감시 설정을 읽지 못했어요")
             time.sleep(5)
             continue
-        shared["config"] = cfg
+        now_m = time.monotonic()
         wanted = cfg.cameras if cfg.cases else {}
         for cam_id, src in wanted.items():
             runner = runners.get(cam_id)
-            if runner is None or not runner.is_alive() or runner.src != src:  # 영상·시작 시각이 바뀌면 새로
-                if runner:
-                    runner.stop_event.set()
-                runners[cam_id] = CameraRunner(cam_id, src, shared, load_models, r)
-                runners[cam_id].start()
+            if runner is not None and runner.is_alive():
+                if runner.src != src:  # 영상·시작 시각이 바뀌면 기존 스레드 종료 대기 후 교체
+                    _stop_runner(runner)
+                    fail_counts.pop(cam_id, None)
+                    next_retry_at.pop(cam_id, None)
+                    runners[cam_id] = CameraRunner(cam_id, src, shared, load_models, r)
+                    runners[cam_id].start()
+                elif now_m - runner.started_at >= 60.0:
+                    fail_counts.pop(cam_id, None)
+                continue
+            if runner is not None:  # 스레드가 비정상/종료된 상태
+                runners.pop(cam_id, None)
+                if runner.src == src and (runner.failed or not runner.stop_event.is_set()):
+                    fail_counts[cam_id] = fail_counts.get(cam_id, 0) + 1
+                    delay = restart_backoff_s(fail_counts[cam_id])
+                    next_retry_at[cam_id] = now_m + delay
+                    log.warning("감시 스레드 재시작 대기 %.0fs(카메라 %s, 연속 실패 %d회)", delay, cam_id, fail_counts[cam_id])
+                else:
+                    fail_counts.pop(cam_id, None)
+                    next_retry_at.pop(cam_id, None)
+            if now_m < next_retry_at.get(cam_id, 0.0):
+                continue
+            runners[cam_id] = CameraRunner(cam_id, src, shared, load_models, r)
+            runners[cam_id].start()
         for cam_id in list(runners):
             if cam_id not in wanted:
-                runners.pop(cam_id).stop_event.set()
-        pubsub.get_message(timeout=5.0)  # 변경 알림이 오면 바로, 아니면 5초마다
+                _stop_runner(runners.pop(cam_id))
+                fail_counts.pop(cam_id, None)
+                next_retry_at.pop(cam_id, None)
+        # A9: Redis 연결 끊김에도 프로세스가 죽지 않고 재구독하도록 예외 처리
+        if pubsub is None:
+            pubsub = _subscribe_pubsub(r)
+        if pubsub is not None:
+            try:
+                msg = pubsub.get_message(timeout=5.0)
+                if msg is not None:
+                    force_reload = True
+            except Exception:
+                log.warning("Redis pubsub 수신 오류 — 재구독을 시도합니다", exc_info=True)
+                try:
+                    pubsub.close()
+                except Exception:
+                    pass
+                pubsub = None
+                time.sleep(5.0)
+        else:
+            time.sleep(5.0)
 
 
 if __name__ == "__main__":

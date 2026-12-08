@@ -42,6 +42,7 @@ os.environ["REDIS_URL"] = "redis://127.0.0.1:1/0"
 os.environ["SESSION_SECRET"] = "test-secret-" + "x" * 32
 os.environ["ALLOWED_ORIGINS"] = "http://localhost:5173"
 os.environ["MEDIA_ROOT"] = tempfile.mkdtemp(prefix="left-media-")
+os.environ["DEMO_TOOLS_ENABLED"] = "false"
 
 
 def schema_sql_for_test() -> str:
@@ -52,7 +53,10 @@ def schema_sql_for_test() -> str:
 
     sql = SCHEMA_SQL.read_text(encoding="utf-8")
     sql = sql if HAS_POSTGIS else without_postgis(sql)
-    later = sorted((ROOT / "alembic/versions").glob("000[2-9]_*.sql"))  # 0001 이후 마이그레이션 차례로
+    later = sorted(
+        p for p in (ROOT / "alembic/versions").glob("[0-9][0-9][0-9][0-9]_*.sql")
+        if p.name != "0001_initial.sql"
+    )  # 0001 이후 모든 마이그레이션(0010+ 포함)을 번호 순으로 적용
     return sql + "\n" + "\n".join(p.read_text(encoding="utf-8") for p in later)
 
 

@@ -109,6 +109,9 @@ def change_role(user_id: int, body: S.UserRolePatch, request: Request, auth: Aut
         return dump(S.User, user_out(user))
     if user.role == "admin" and _active_admins(db) <= 1:
         raise ApiError(409, "LAST_ADMIN_PROTECTED", "마지막 관리자는 강등할 수 없어요.")
+    if user.id == auth.user.id:
+        # 스스로 강등하면 세션이 끊기고 관리자 화면에 다시 들어올 수 없다
+        raise ApiError(409, "SELF_ACCOUNT_PROTECTED", "내 역할은 스스로 바꿀 수 없어요. 다른 관리자에게 요청하세요.")
     user.role, user.version, user.updated_at = data["role"], user.version + 1, utcnow()
     revoke_sessions(db, user.id, "role_changed")  # 권한이 바뀌면 다시 로그인
     record_audit(db, request, auth.user, "ACCOUNT_ROLE_CHANGE", "user", user.id, changed_fields=["role"])
@@ -128,6 +131,9 @@ def deactivate_user(user_id: int, body: S.UserDeactivateRequest, request: Reques
         return dump(S.User, user_out(user))
     if user.role == "admin" and _active_admins(db) <= 1:
         raise ApiError(409, "LAST_ADMIN_PROTECTED", "마지막 관리자는 비활성화할 수 없어요.")
+    if user.id == auth.user.id:
+        # 비활성화는 되돌릴 수 없다(재활성화 API 없음)
+        raise ApiError(409, "SELF_ACCOUNT_PROTECTED", "내 계정은 스스로 비활성화할 수 없어요. 다른 관리자에게 요청하세요.")
     owned = db.scalars(select(Case.id).where(Case.owner_id == user.id, Case.status == "open")).all()
     if owned:
         raise ApiError(409, "ACTIVE_CASE_OWNER", "진행 중인 사건의 주 담당자예요. 사건을 먼저 종료해 주세요.",
@@ -153,6 +159,9 @@ def reset_password(user_id: int, body: S.PasswordResetRequest, request: Request,
     check_version(user.version, data["expected_version"])
     if not user.active:
         raise ApiError(409, "USER_INACTIVE", "비활성화된 계정이에요.")
+    if user.id == auth.user.id:
+        # 초기화하면 내 세션이 바로 끊겨 임시 비밀번호를 확인하기 전에 로그아웃된다
+        raise ApiError(409, "SELF_ACCOUNT_PROTECTED", "내 비밀번호는 초기화할 수 없어요. 비밀번호 변경을 이용하세요.")
     password = temporary_password()
     user.password_hash, user.must_change_password = hash_password(password), True
     user.version, user.updated_at = user.version + 1, utcnow()

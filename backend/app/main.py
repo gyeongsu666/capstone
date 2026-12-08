@@ -1,4 +1,6 @@
 """LEFT API (openapi 1.1.0, docs 브랜치 docs/api/openapi.json)."""
+from uuid import uuid4
+
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -38,12 +40,51 @@ def check_db() -> dict:
 
 def check_redis() -> dict:
     try:
-        import redis
+        from app.redis_client import get_redis
 
-        client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
-        return {"ok": bool(client.ping())}
+        client = get_redis(timeout_s=2.0)
+        if not client.ping():
+            return {"ok": False, "connected": False, "writable": False, "queue_accepting": False, "error": "PING_FAILED"}
     except Exception as e:
-        return {"ok": False, "error": type(e).__name__}
+        return {"ok": False, "connected": False, "writable": False, "queue_accepting": False, "error": type(e).__name__}
+
+    mem_info: dict = {}
+    try:
+        raw_mem = client.info("memory")
+        used = int(raw_mem.get("used_memory") or 0)
+        limit = int(raw_mem.get("maxmemory") or 0)
+        mem_info = {
+            "used_memory_bytes": used,
+            "maxmemory_bytes": limit,
+            "maxmemory_policy": raw_mem.get("maxmemory_policy"),
+        }
+        if limit > 0:
+            mem_info["memory_usage_ratio"] = round(used / limit, 4)
+    except Exception:
+        pass
+
+    probe_key = f"health:write_probe:{uuid4().hex}"
+    try:
+        client.set(probe_key, "1", px=5000)
+        client.delete(probe_key)
+    except Exception as e:
+        return {
+            "ok": False,
+            "connected": True,
+            "writable": False,
+            "queue_accepting": False,
+            "error": "REDIS_WRITE_BLOCKED",
+            "detail": f"{type(e).__name__}: {e}",
+            **mem_info,
+        }
+
+    return {
+        "ok": True,
+        "connected": True,
+        "writable": True,
+        "queue_accepting": True,
+        **mem_info,
+    }
 
 
 @app.get("/api/health", tags=["운영"], summary="DB·Redis 연결 상태")

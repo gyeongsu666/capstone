@@ -6,14 +6,20 @@
   import-osm [--bbox 남,서,북,동] [--margin 400] [--file x.json]
                                  OpenStreetMap 길 지도 가져오기(범위를 안 주면 카메라 주변 + 여유 m).
                                  가져오면 도보 그래프가 길 지도 방식으로 바뀐다(카메라 쌍 직통 경로는 안 씀)
+  import-campus-roads            목포대 수치지도 기반 보행로 그래프 가져오기(기존 도로망 교체)
+  recover-stuck-tasks [--minutes 10]
+                                 오래 정체된 queued/running 작업·사건 기준사진·영상 상태를 failed로 복구
+  cleanup-expired                만료된 sessions·idempotency_keys 행 정리
 """
 import argparse
 import sys
+from datetime import timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, func, or_, select, update
 
+from app.auth import utcnow
 from app.db import session_scope
-from app.models import RetentionPolicy, SystemSettings, User
+from app.models import Case, IdempotencyKey, RetentionPolicy, SystemSettings, Task, User, UserSession, Video
 from app.security import hash_password, temporary_password
 
 # Front docs/mock-scenario.md의 임시값과 같다. 팀이 정하면 관리자 화면에서 바꾼다.
@@ -116,6 +122,106 @@ def import_osm_cmd(bbox: str | None, margin: float, file: str | None) -> int:
     return 0
 
 
+def import_campus_roads_cmd() -> int:
+    from app.campus_road_import import import_campus_roads
+
+    with session_scope() as db:
+        stats = import_campus_roads(db)
+    print(f"캠퍼스 수치지도 보행로를 저장했습니다: 교차점 {stats['nodes']}개, 구간 {stats['edges']}개, "
+          f"총 {stats['total_m']}m, 범위 {stats['bbox']}")
+    return 0
+
+
+def recover_stuck_tasks_cmd(minutes: int, queued_minutes: int = 480) -> int:
+    """오래 멈춘 running 작업과 선행 실행 없이 고립된 queued 작업만 failed로 복구한다."""
+    from app.task_stale import best_effort_revoke, is_task_stale
+
+    if minutes < 1 or queued_minutes < 1:
+        print("--minutes와 --queued-minutes는 1 이상이어야 합니다.", file=sys.stderr)
+        return 2
+    now = utcnow()
+    running_timeout = timedelta(minutes=minutes)
+    queued_max_age = timedelta(minutes=queued_minutes)
+    err_code = "TASK_STALE_TIMEOUT"
+    err_msg = "작업이 오래 멈춰 실패로 전환했어요. 다시 시도해 주세요."
+    task_count = case_count = video_count = 0
+    revoked_ids: list = []
+    with session_scope() as db:
+        active_tasks = db.scalars(select(Task).where(Task.status.in_(("queued", "running")))).all()
+        # running을 먼저 평가해야 죽은 running이 뒤따르는 queued를 잘못 보호하지 않는다
+        active_tasks.sort(key=lambda t: (0 if t.status == "running" else 1, t.created_at))
+        for t in active_tasks:
+            if is_task_stale(
+                db,
+                t,
+                now=now,
+                running_timeout=running_timeout,
+                queued_max_age=queued_max_age,
+            ):
+                t.status, t.stage, t.updated_at = "failed", "failed", now
+                t.error = {"code": err_code, "message": err_msg, "retryable": True}
+                task_count += 1
+                revoked_ids.append(t.id)
+        db.flush()
+
+        stuck_cases = db.scalars(select(Case).where(Case.query_status.in_(("queued", "running")))).all()
+        for c in stuck_cases:
+            t = db.get(Task, c.query_task_id) if c.query_task_id else None
+            if is_task_stale(
+                db,
+                t,
+                now=now,
+                running_timeout=running_timeout,
+                queued_max_age=queued_max_age,
+                fallback_status=c.query_status,
+                fallback_last_touch=c.query_updated_at,
+            ):
+                code = (t.error.get("code") if t and isinstance(t.error, dict) and t.error.get("code") else None) or err_code
+                c.query_status = "failed"
+                c.query_error_code = str(code)
+                c.query_updated_at = now
+                case_count += 1
+
+        stuck_videos = db.scalars(select(Video).where(Video.status.in_(("queued", "running")))).all()
+        for v in stuck_videos:
+            t = db.get(Task, v.task_id) if v.task_id else None
+            last_touch = v.heartbeat_at or v.updated_at or v.created_at
+            if is_task_stale(
+                db,
+                t,
+                now=now,
+                running_timeout=running_timeout,
+                queued_max_age=queued_max_age,
+                fallback_status=v.status,
+                fallback_last_touch=last_touch,
+            ):
+                code = (t.error.get("code") if t and isinstance(t.error, dict) and t.error.get("code") else None) or err_code
+                msg = (t.error.get("message") if t and isinstance(t.error, dict) and t.error.get("message") else None) or err_msg
+                v.status, v.stage = "failed", "failed"
+                v.error_code, v.error_message = str(code), str(msg)
+                v.updated_at = now
+                video_count += 1
+    for tid in revoked_ids:
+        best_effort_revoke(tid)
+    print(
+        f"정체 작업 복구 완료(running={minutes}분, queued상한={queued_minutes}분): "
+        f"tasks={task_count}, cases={case_count}, videos={video_count}"
+    )
+    return 0
+
+
+def cleanup_expired_cmd() -> int:
+    """만료된 sessions와 idempotency_keys 행을 삭제한다."""
+    now = utcnow()
+    with session_scope() as db:
+        del_sessions = db.execute(
+            delete(UserSession).where(or_(UserSession.expires_at < now, UserSession.absolute_expires_at < now))
+        ).rowcount or 0
+        del_idem = db.execute(delete(IdempotencyKey).where(IdempotencyKey.expires_at < now)).rowcount or 0
+    print(f"만료 데이터 정리 완료: sessions={del_sessions}, idempotency_keys={del_idem}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -129,6 +235,11 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--bbox")
     o.add_argument("--margin", type=float, default=400)
     o.add_argument("--file")
+    sub.add_parser("import-campus-roads")
+    rs = sub.add_parser("recover-stuck-tasks")
+    rs.add_argument("--minutes", type=int, default=10)
+    rs.add_argument("--queued-minutes", type=int, default=480)
+    sub.add_parser("cleanup-expired")
     args = parser.parse_args(argv)
     if args.command == "create-admin":
         return create_admin(args.username, args.display_name)
@@ -136,6 +247,12 @@ def main(argv: list[str] | None = None) -> int:
         return seed_demo_settings()
     if args.command == "import-osm":
         return import_osm_cmd(args.bbox, args.margin, args.file)
+    if args.command == "import-campus-roads":
+        return import_campus_roads_cmd()
+    if args.command == "recover-stuck-tasks":
+        return recover_stuck_tasks_cmd(args.minutes, args.queued_minutes)
+    if args.command == "cleanup-expired":
+        return cleanup_expired_cmd()
     return check_workers(args.timeout)
 
 

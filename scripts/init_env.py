@@ -11,19 +11,18 @@ ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / ".env"
 
 DEFAULTS = {
+    "COMPOSE_PROJECT_NAME": lambda: ROOT.name,
     "POSTGRES_PASSWORD": lambda: secrets.token_hex(24),
     "SESSION_SECRET": lambda: secrets.token_hex(32),
+    "SESSION_COOKIE_NAME": lambda: f"{ROOT.name.replace('-', '_')}_session",
     "POSTGRES_PORT": lambda: "5432",
     "API_BIND": lambda: "127.0.0.1",
     "API_PORT": lambda: "8000",
-    "ALLOWED_ORIGINS": lambda: "http://localhost:5173,http://localhost:18080",
-    # 프론트 화면(web) 포트. 카카오 JavaScript 키는 직접 적는다(KAKAO_MAP_KEY=...)
-    "WEB_BIND": lambda: "127.0.0.1",
-    "WEB_PORT": lambda: "18080",
-    "KAKAO_MAP_KEY": lambda: "",
+    "FRONTEND_PORT": lambda: "18080",
+    "ALLOWED_ORIGINS": lambda: "http://localhost:5173",
     "COOKIE_SECURE": lambda: "false",
     "MEDIA_ROOT_HOST": lambda: "./data/media",
-    "WALK_ROUTE_PROVIDER": lambda: "tmap",
+    "WALK_ROUTE_PROVIDER": lambda: "straight",
     "TMAP_APP_KEY": lambda: "",
     # 컨테이너를 이 계정과 같은 uid로 돌린다(마운트 폴더 쓰기 권한)
     "LEFT_UID": lambda: str(os.getuid()) if hasattr(os, "getuid") else "1000",

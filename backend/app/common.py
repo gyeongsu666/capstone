@@ -9,6 +9,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.errors import ApiError, request_id_of
 from app.models import AuditLog, IdempotencyKey, User
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------- 버전
 VERSION_CONFLICT_MESSAGE = "다른 사람이 먼저 수정했어요. 다시 불러온 뒤 시도하세요."
@@ -163,6 +166,7 @@ class Idempotency:
 
     def __init__(self, db: Session, row: IdempotencyKey | None, replay: JSONResponse | None):
         self.db, self.row, self.replay = db, row, replay
+        self._pk = (row.user_id, row.operation, row.key) if row is not None else None
 
     @classmethod
     def begin(cls, db: Session, request: Request, user: User, operation: str, fingerprint: str) -> "Idempotency":
@@ -200,6 +204,16 @@ class Idempotency:
         self.row.state = "completed"
         self.row.response_status = status
         self.row.response_body = body
+        return JSONResponse(status_code=status, content=body, headers={"Cache-Control": "no-store", **(headers or {})})
+
+    def update(self, status: int, body: Any, headers: dict[str, str] | None = None) -> JSONResponse:
+        """이미 커밋된 멱등 응답을 갱신한다(예: 큐 발행 실패 후 status=failed 동기화). 커밋은 호출자가 한다."""
+        if self._pk is not None:
+            row = self.db.get(IdempotencyKey, self._pk)
+            if row is not None:
+                row.state = "completed"
+                row.response_status = status
+                row.response_body = body
         return JSONResponse(status_code=status, content=body, headers={"Cache-Control": "no-store", **(headers or {})})
 
 
@@ -244,9 +258,9 @@ LOGIN_MAX_FAILURES, LOGIN_WINDOW_S = 10, 15 * 60
 
 
 def _redis():
-    import redis
+    from app.redis_client import get_redis
 
-    return redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=1, socket_timeout=1)
+    return get_redis(timeout_s=1.0)
 
 
 def login_rate_key(request: Request, username: str) -> str:
@@ -266,6 +280,7 @@ def check_login_rate(key: str) -> None:
     except ApiError:
         raise
     except Exception:
+        logger.warning("Redis unavailable during check_login_rate; bypassing login rate limit", exc_info=True)
         return
 
 
@@ -277,6 +292,7 @@ def note_login_failure(key: str) -> None:
         pipe.expire(key, LOGIN_WINDOW_S, nx=True)
         pipe.execute()
     except Exception:
+        logger.warning("Redis unavailable during note_login_failure; failure not recorded", exc_info=True)
         return
 
 
@@ -284,6 +300,7 @@ def clear_login_failures(key: str) -> None:
     try:
         _redis().delete(key)
     except Exception:
+        logger.warning("Redis unavailable during clear_login_failures", exc_info=True)
         return
 
 

@@ -88,6 +88,11 @@ def haversine_m(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(h))
 
 
+def local_xy_scale(lat0: float) -> tuple[float, float]:
+    """기준 위도 lat0에서의 (경도 1도당 미터, 위도 1도당 미터) 평면 근사 계수(캠퍼스 규모 오차 0.3~0.6%)."""
+    return 111_320.0 * math.cos(math.radians(lat0)), 110_540.0
+
+
 def endpoints_match(line: dict, a: tuple[float, float], b: tuple[float, float], tolerance_m: float = 30.0) -> bool:
     """도보 경로 선의 양끝이 두 노드 근처인지(방향 무관)."""
     coords = shape(line).coords

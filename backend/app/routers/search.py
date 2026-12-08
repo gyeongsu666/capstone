@@ -1,6 +1,8 @@
 """후보 검색(SYS02-003), 판단·번복(SYS02-004·010), 동선·장면(SYS02-005)."""
+from collections import OrderedDict
 from dataclasses import replace
 from datetime import timedelta
+import threading
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -39,7 +41,7 @@ from app.models import (
     WatchAlert,
 )
 from app.routers.cases import invalidate_searches
-from app.search_algo import Anchor, CandidateRow, evaluate
+from app.search_algo import CLOCK_TOLERANCE_S, Anchor, CandidateRow, evaluate
 from app.serializers import dump
 from app.tracking_common import (
     active_route_decisions,
@@ -53,6 +55,10 @@ from app.walkgraph import dijkstra, load_graph, path_line, path_nodes, raw_dista
 
 router = APIRouter()
 SEARCH_ROW_LIMIT = 2000
+DEFAULT_MAX_CANDIDATES = 100
+_ROUTE_CACHE_LOCK = threading.Lock()
+_ROUTE_CACHE: OrderedDict[tuple, list[dict]] = OrderedDict()
+_ROUTE_CACHE_MAX = 64
 
 
 # ---------------------------------------------------------------- 후보 검색
@@ -101,9 +107,9 @@ def _candidate_rows(db: Session, case: Case, anchor: Anchor, body: dict) -> list
                    or_(Video.case_id.is_(None), Video.case_id == case.id),
                    ~decided, (1 - distance) >= case.similarity_threshold))
     if anchor.direction == "forward":
-        stmt = stmt.where(Tracklet.start_at >= anchor.time)
+        stmt = stmt.where(Tracklet.start_at >= anchor.time - timedelta(seconds=CLOCK_TOLERANCE_S))
     elif anchor.direction == "backward":
-        stmt = stmt.where(Tracklet.end_at <= anchor.time)
+        stmt = stmt.where(Tracklet.end_at <= anchor.time + timedelta(seconds=CLOCK_TOLERANCE_S))
     # all: 시간 조건 없음(모든 시간대)
     if body.get("recorded_from"):
         stmt = stmt.where(Tracklet.end_at >= body["recorded_from"])
@@ -141,14 +147,16 @@ def create_search(case_id: int, body: S.SearchRequest, request: Request, auth: A
     filters = {"recorded_from": body.recorded_from, "recorded_to": body.recorded_to, "camera_ids": data.get("camera_ids")}
     rows = _candidate_rows(db, case, anchor, filters)
     paths = {c: path_nodes(prev, c) for c in {r.camera_id for r in rows}}
+    max_candidates = data.get("max_candidates", DEFAULT_MAX_CANDIDATES)
     scored = evaluate(rows, anchor, dist, paths, max_speed_mps=max_speed, threshold=case.similarity_threshold,
-                      out_of_filter_threshold=settings.out_of_filter_threshold)[: data.get("max_candidates", 100)]
+                      out_of_filter_threshold=settings.out_of_filter_threshold,
+                      graph=graph, prev=prev, max_candidates=max_candidates)
 
     now = utcnow()
     run = SearchRun(case_id=case.id, status="done", direction=direction,
                     anchor_decision_id=int(data["anchor_decision_id"]) if data.get("anchor_decision_id") else None,
                     recorded_from=body.recorded_from, recorded_to=body.recorded_to, camera_ids=data.get("camera_ids"),
-                    max_candidates=data.get("max_candidates", 100), query_version=case.query_version,
+                    max_candidates=max_candidates, query_version=case.query_version,
                     conditions_version=case.conditions_version, case_version=case.version,
                     similarity_threshold=case.similarity_threshold, out_of_filter_threshold=settings.out_of_filter_threshold,
                     candidate_count=len(scored), created_by=auth.user.id, completed_at=now)
@@ -342,9 +350,10 @@ def reverse_decision(case_id: int, decision_id: str, body: S.DecisionReverseRequ
                              "alert_id": str(c.alert_id) if c.alert_id else None, "decision_id": str(c.id),
                              "camera_id": c.camera_id, "observed_at": c.observed_at, "thumbnail_url": scene_thumbnail_url(c),
                              "reason": "기준 장면이 번복돼 다시 확인이 필요해요.", "needs_reconfirmation": True})
-    if d.source_type == "alert":
+    if d.source_type == "alert" and d.alert_id is not None:
         alert = db.get(WatchAlert, d.alert_id)
-        alert.status, alert.reviewed_by, alert.reviewed_at, alert.version = "pending", None, None, alert.version + 1
+        if alert is not None:
+            alert.status, alert.reviewed_by, alert.reviewed_at, alert.version = "pending", None, None, alert.version + 1
     invalidated = invalidate_searches(db, case.id) if d.verdict in ("confirmed", "rejected") else []
     case.version, case.updated_at = case.version + 1, now
     record_audit(db, request, auth.user, "REVERT", "decision", d.id, case_id=case.id)
@@ -361,7 +370,12 @@ def reverse_decision(case_id: int, decision_id: str, body: S.DecisionReverseRequ
 # ---------------------------------------------------------------- 동선·장면
 def _route_scene(db: Session, d: Decision, nodes: dict[int, tuple[str, dict]]) -> dict:
     name, location = nodes[d.camera_id]
-    key = f"tracklet:{d.tracklet_id}" if d.source_type == "tracklet" else f"alert:{d.alert_id}"
+    if d.source_type == "tracklet":
+        key = f"tracklet:{d.tracklet_id}"
+    elif d.alert_id is not None:
+        key = f"alert:{d.alert_id}"
+    else:
+        key = f"decision:{d.id}"
     return {"scene_id": key, "decision_id": str(d.id), "source_type": d.source_type,
             "tracklet_id": str(d.tracklet_id) if d.tracklet_id else None, "alert_id": str(d.alert_id) if d.alert_id else None,
             "camera_id": d.camera_id, "camera_name": name, "location": location,
@@ -382,27 +396,46 @@ def get_route(case_id: int, auth: AuthContext = Depends(require_user), db: Sessi
     decisions = active_route_decisions(db, case.id)
     nodes = _camera_nodes(db, {d.camera_id for d in decisions})
     scenes = [_route_scene(db, d, nodes) for d in decisions]
+    if len(decisions) < 2:
+        return dump(S.ConfirmedRoute, {"case_id": case.id, "case_version": case.version, "scenes": scenes,
+                                       "segments": [], "calculated_at": utcnow()})
     speed, _ = tc.walking_preset(db.get(SystemSettings, 1), case.person_type)
     graph = load_graph(db, case.id)
-    segments = []
-    for a, b in zip(decisions, decisions[1:]):
-        seg = {"from_decision_id": str(a.id), "to_decision_id": str(b.id), "geometry": None, "distance_m": None,
-               "estimated_duration_s": None, "status": "unavailable", "reason_code": None}
-        if a.camera_id == b.camera_id:
-            seg.update(distance_m=0.0, estimated_duration_s=0.0, status="estimated", reason_code="SAME_CAMERA")
-        elif a.camera_id in graph.nodes and b.camera_id in graph.nodes:
-            _, prev = dijkstra(graph, a.camera_id)
-            nodes_path = path_nodes(prev, b.camera_id)
-            if nodes_path:
-                coords = path_line(graph, nodes_path)
-                d_m = raw_distance(graph, nodes_path)
-                seg.update(geometry={"type": "LineString", "coordinates": [list(p) for p in coords]} if len(set(coords)) >= 2 else None,
-                           distance_m=round(d_m, 1), estimated_duration_s=round(d_m / speed, 1), status="estimated")
+    cache_key = (case.id, case.version, graph.fingerprint, speed, tuple((d.id, d.camera_id) for d in decisions))
+    with _ROUTE_CACHE_LOCK:
+        cached_segments = _ROUTE_CACHE.get(cache_key)
+        if cached_segments is not None:
+            _ROUTE_CACHE.move_to_end(cache_key)
+            segments = cached_segments
+    if cached_segments is None:
+        segments = []
+        dijkstra_by_src: dict[int, dict[int, int]] = {}
+        for a, b in zip(decisions, decisions[1:]):
+            seg = {"from_decision_id": str(a.id), "to_decision_id": str(b.id), "geometry": None, "distance_m": None,
+                   "estimated_duration_s": None, "status": "unavailable", "reason_code": None}
+            if a.camera_id == b.camera_id:
+                seg.update(distance_m=0.0, estimated_duration_s=0.0, status="estimated", reason_code="SAME_CAMERA")
+            elif a.camera_id in graph.nodes and b.camera_id in graph.nodes:
+                prev = dijkstra_by_src.get(a.camera_id)
+                if prev is None:
+                    _, prev = dijkstra(graph, a.camera_id)
+                    dijkstra_by_src[a.camera_id] = prev
+                nodes_path = path_nodes(prev, b.camera_id)
+                if nodes_path:
+                    coords = path_line(graph, nodes_path)
+                    d_m = raw_distance(graph, nodes_path)
+                    seg.update(geometry={"type": "LineString", "coordinates": [list(p) for p in coords]} if len(set(coords)) >= 2 else None,
+                               distance_m=round(d_m, 1), estimated_duration_s=round(d_m / speed, 1), status="estimated")
+                else:
+                    seg["reason_code"] = "ROUTE_UNKNOWN"
             else:
                 seg["reason_code"] = "ROUTE_UNKNOWN"
-        else:
-            seg["reason_code"] = "ROUTE_UNKNOWN"
-        segments.append(seg)
+            segments.append(seg)
+        with _ROUTE_CACHE_LOCK:
+            _ROUTE_CACHE[cache_key] = segments
+            _ROUTE_CACHE.move_to_end(cache_key)
+            while len(_ROUTE_CACHE) > _ROUTE_CACHE_MAX:
+                _ROUTE_CACHE.popitem(last=False)
     return dump(S.ConfirmedRoute, {"case_id": case.id, "case_version": case.version, "scenes": scenes,
                                    "segments": segments, "calculated_at": utcnow()})
 

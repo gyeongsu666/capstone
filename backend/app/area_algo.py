@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, mapping, shape
 from shapely.ops import substring, transform, unary_union
 
-from app.walkgraph import Graph, path_nodes
+from app.geo import local_xy_scale
+from app.walkgraph import Graph, first_road_branch_node, path_nodes
 
 DIRECTION_PENALTY = 1.5  # 이탈 방향이 아닌 쪽 거리 배수
 ABSENCE_PENALTY = 1.5  # 나타나지 않은 카메라 너머 거리 배수
@@ -25,7 +26,7 @@ SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
 def projector(lon0: float, lat0: float) -> tuple[Callable, Callable]:
-    kx, ky = 111_320.0 * math.cos(math.radians(lat0)), 110_540.0
+    kx, ky = local_xy_scale(lat0)
 
     def fwd(x, y, z=None):
         return (x - lon0) * kx, (y - lat0) * ky
@@ -39,17 +40,55 @@ def projector(lon0: float, lat0: float) -> tuple[Callable, Callable]:
 def penalized_distances(
     dist: dict[int, float], prev: dict[int, int | None], source: int, *,
     exit_node: int | None = None, silent_cameras: set[int] = frozenset(),
+    graph: Graph | None = None,
 ) -> dict[int, float]:
-    """이탈 방향이 아닌 쪽, 나타나지 않은 카메라를 지나야 닿는 노드는 거리를 늘린다."""
-    out = {}
-    for node, d in dist.items():
-        path = path_nodes(prev, node) or [node]
-        factor = 1.0
-        if exit_node is not None and len(path) >= 2 and path[1] != exit_node:
-            factor *= DIRECTION_PENALTY
-        if any(c in silent_cameras for c in path[1:-1]) or (node in silent_cameras and node != source):
-            factor *= ABSENCE_PENALTY
-        out[node] = d * factor
+    """이탈 방향이 아닌 쪽, 나타나지 않은 카메라를 지나야 닿는 노드는 거리를 늘린다.
+    Dijkstra 최단 경로 트리(prev)를 루트(source)에서 O(V)로 한 번만 전파한다.
+    길 지도 방식(road_mode)에서는 이탈 노드 방향의 첫 도로 분기 노드를 기준으로 판정하고,
+    이탈 노드가 그래프에 연결되지 않아 판정할 수 없으면 방향 벌점을 걸지 않는다."""
+    if source not in dist:
+        return dict(dist)
+
+    children: dict[int, list[int]] = {}
+    for node, parent in prev.items():
+        if parent is not None and node in dist:
+            children.setdefault(parent, []).append(node)
+
+    exit_branch: int | None = None
+    spur_anchor: int | None = None
+    if exit_node is not None:
+        if graph is not None and graph.road_mode:
+            ref_path = path_nodes(prev, exit_node)
+            if ref_path is not None and len(ref_path) >= 2:
+                exit_branch = first_road_branch_node(graph, ref_path)
+                if len(ref_path) >= 3 and exit_branch == ref_path[2]:
+                    spur_anchor = ref_path[1]
+        else:
+            exit_branch = exit_node
+
+    out: dict[int, float] = {source: dist[source]}
+    stack: list[tuple[int, bool, bool]] = [(source, False, False)]
+    while stack:
+        u, dir_pen, abs_pen = stack.pop()
+        for v in children.get(u, ()):
+            if exit_branch is None:
+                c_dir = False
+            elif u == source:
+                c_dir = False if (spur_anchor is not None and v == spur_anchor) else (v != exit_branch)
+            elif spur_anchor is not None and u == spur_anchor:
+                c_dir = (v != exit_branch)
+            else:
+                c_dir = dir_pen
+            c_abs = abs_pen or (v in silent_cameras and v != source)
+            factor = (DIRECTION_PENALTY if c_dir else 1.0) * (ABSENCE_PENALTY if c_abs else 1.0)
+            out[v] = dist[v] * factor
+            stack.append((v, c_dir, c_abs))
+
+    # prev 트리에 연결되지 않은 예외 노드가 있다면 원본 거리 유지
+    if len(out) < len(dist):
+        for node, d in dist.items():
+            if node not in out:
+                out[node] = d
     return out
 
 
@@ -144,7 +183,7 @@ def compute_area(
     for k, ratio in enumerate(ratios, 1):
         budget = max(0.0, reach_m * ratio - extra_m)
         pieces = reachable_lines(g, level_dist[k - 1], budget, fwd) if budget > 0 else []
-        geom = unary_union([p.buffer(buffer_m) for p in pieces] + [start.buffer(buffer_m)])
+        geom = unary_union([p.buffer(buffer_m, quad_segs=6) for p in pieces] + [start.buffer(buffer_m, quad_segs=6)])
         level_shapes.append(geom)
         result.levels.append({"level": k, "label": LEVEL_LABELS[k], "geometry": to_geojson(geom, inv),
                               "max_travel_time_s": round(elapsed_s * ratio, 1)})
