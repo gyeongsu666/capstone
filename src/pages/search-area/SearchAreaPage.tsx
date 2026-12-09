@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, App, Badge, Button, Card, List, Spin, Tag, type BadgeProps } from 'antd';
+import { Alert, App, Badge, Button, Card, List, Modal, Spin, Tag, type BadgeProps } from 'antd';
 import { NodeIndexOutlined, ReloadOutlined, WarningFilled } from '@ant-design/icons';
 import { useScheduleDemoLive } from '@/api/admin';
 import { useCaseView } from '@/api/cases';
@@ -165,6 +165,8 @@ export function SearchAreaPage() {
   const markerNow = useNow(2_000);
   // 알림 카드에 마우스를 올리면 지도의 그 카메라를 더 크게 강조
   const [hoveredAlertId, setHoveredAlertId] = useState<string | null>(null);
+  // 출현 카메라 팝업 영상을 누르면 큰 화면으로 본다
+  const [bigLiveCameraId, setBigLiveCameraId] = useState<string | null>(null);
   const { data: pastAlerts = [] } = usePastAlerts(caseId);
   const setWatch = useSetWatch(caseId);
   const isAdmin = useIsAdmin();
@@ -245,6 +247,15 @@ export function SearchAreaPage() {
         ),
     });
   };
+
+  // 현재 위치 수색 화면에 들어오면 실시간 감시를 자동으로 켠다(진행 중인 사건, 화면을 열 때 한 번)
+  const autoWatchTried = useRef(false);
+  useEffect(() => {
+    if (autoWatchTried.current || !caseView || caseView.closed || !watch || watch.enabled) return;
+    autoWatchTried.current = true;
+    onToggleWatch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [caseView, watch]);
 
   const header = (
     <PageHeader
@@ -350,7 +361,16 @@ export function SearchAreaPage() {
                   label={`${a.cameraCode} 출현`}
                   highlighted={hoveredAlertId === a.id}
                   hoverContent={
-                    cam.liveVideo ? <LiveFeed camera={cam} live={cam.liveVideo} /> : undefined
+                    cam.liveVideo ? (
+                      <div
+                        role="button"
+                        title="눌러서 크게 보기"
+                        style={{ cursor: 'zoom-in' }}
+                        onClick={() => setBigLiveCameraId(cam.id)}
+                      >
+                        <LiveFeed camera={cam} live={cam.liveVideo} />
+                      </div>
+                    ) : undefined
                   }
                 />
               ) : null;
@@ -553,6 +573,21 @@ export function SearchAreaPage() {
         track={playingDetail?.track}
         onClose={() => setPlaying(null)}
       />
+      {(() => {
+        const cam = cameras.find((c) => c.id === bigLiveCameraId);
+        return (
+          <Modal
+            open={!!cam?.liveVideo}
+            title={cam ? `${cam.code} 실시간` : undefined}
+            width={960}
+            footer={null}
+            destroyOnHidden
+            onCancel={() => setBigLiveCameraId(null)}
+          >
+            {cam?.liveVideo && <LiveFeed camera={cam} live={cam.liveVideo} />}
+          </Modal>
+        );
+      })()}
     </>
   );
 }

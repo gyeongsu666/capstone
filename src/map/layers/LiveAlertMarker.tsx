@@ -24,7 +24,7 @@ export function LiveAlertMarker({
   const big = highlighted || hover;
   const size = big ? 44 : 34;
   return (
-    <CustomOverlayMap position={position} zIndex={hover ? 200 : 60}>
+    <CustomOverlayMap position={position} zIndex={hover ? 200 : 60} clickable>
       <div
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
