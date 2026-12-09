@@ -31,8 +31,9 @@ from app.search_algo import minutes
 log = logging.getLogger("watch")
 SAMPLE_FPS = 4.0
 # 트랙이 이만큼 보일 때마다 그사이 가장 잘 찍힌 장면으로 다시 평가(처음 몇 장이 흐릿해도 놓치지 않게).
+# 3장째부터 2장(0.5초)마다, 약 10초(41장)까지 본다. 기준을 넘는 순간 바로 알린다.
 # 알림은 트랙마다 한 번(watch_alerts_track_key)이라 기준을 넘은 뒤에는 더 보지 않는다.
-EVAL_AT_FRAMES = (3, 10, 25)
+EVAL_AT_FRAMES = tuple(range(3, 42, 2))
 HEARTBEAT_TTL = 30
 COVERAGE_EVERY_S = 10.0  # 감시 시간대 기록을 늘리는 간격
 COVERAGE_GAP_S = 20.0  # 이보다 오래 끊기면 새 구간(그 사이는 본 시간에서 빠진다)
