@@ -3,19 +3,6 @@ import { cameraLabel, type CameraView } from '@/api/view';
 import { sector } from '@/map/geo';
 import { mapColor } from '@/theme';
 
-const tagStyle = {
-  position: 'absolute',
-  left: '50%',
-  transform: 'translateX(-50%)',
-  padding: '0 4px',
-  borderRadius: 3,
-  color: '#fff',
-  fontSize: 12,
-  lineHeight: '16px',
-  whiteSpace: 'nowrap',
-  pointerEvents: 'none',
-} as const;
-
 interface CameraLayerProps {
   cameras: CameraView[];
   /** 지금 확인 중인 후보의 카메라(파란 링) */
@@ -32,7 +19,7 @@ interface CameraLayerProps {
 /**
  * 카메라: 고정 CCTV = 원, 사건 영상 = 네모, 라벨(C1) + 촬영 방향 부채꼴.
  * 파랑, 분석 전이면 회색. 색만으로 구분하지 않도록 모양을 다르게 한다.
- * 실시간 카메라(감시 대상)는 위에 '실시간', 마지막 확정 이후 안 찍힌 카메라는 점선 테두리로만 구분한다.
+ * 실시간 카메라(감시 대상)는 이름 옆 빨간 점, 마지막 확정 이후 안 찍힌 카메라는 점선 테두리로만 구분한다.
  */
 export function CameraLayer({
   cameras,
@@ -73,20 +60,13 @@ export function CameraLayer({
           absent ? '마지막 확정 이후 나타나지 않음' : '',
         ].filter(Boolean);
         return (
-          <CustomOverlayMap key={c.id} position={c.location} zIndex={active ? 30 : 20} clickable>
+          <CustomOverlayMap
+            key={c.id}
+            position={c.location}
+            zIndex={active ? 30 : c.hasStream ? 36 : 20}
+            clickable
+          >
             <span style={{ position: 'relative', display: 'inline-block' }}>
-              {c.hasStream && (
-                <span
-                  style={{
-                    ...tagStyle,
-                    bottom: '100%',
-                    marginBottom: 2,
-                    background: 'rgba(0,0,0,0.75)',
-                  }}
-                >
-                  <span style={{ color: mapColor.liveAlert }}>●</span> 실시간
-                </span>
-              )}
               <button
                 type="button"
                 onClick={() => onSelect?.(c)}
@@ -95,8 +75,10 @@ export function CameraLayer({
                 style={{
                   all: 'unset',
                   cursor: onSelect ? 'pointer' : 'default',
-                  display: 'grid',
-                  placeItems: 'center',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 4,
                   minWidth: 28,
                   height: 28,
                   padding: '0 4px',
@@ -115,6 +97,19 @@ export function CameraLayer({
                 }}
               >
                 {c.code}
+                {c.hasStream && (
+                  <span
+                    aria-label="실시간"
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: mapColor.liveAlert,
+                      boxShadow: '0 0 0 1.5px #fff',
+                      flex: 'none',
+                    }}
+                  />
+                )}
               </button>
             </span>
           </CustomOverlayMap>

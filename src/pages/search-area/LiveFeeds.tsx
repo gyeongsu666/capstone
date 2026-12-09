@@ -18,6 +18,13 @@ export function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideo
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
+    if (phase === 'ended') {
+      // 끝난 영상은 마지막 장면에 멈춰 둔다(검은 화면 대신)
+      if (!v.paused) v.pause();
+      if (v.duration && v.currentTime < v.duration - 0.5)
+        v.currentTime = Math.max(0, v.duration - 0.1);
+      return;
+    }
     if (phase !== 'live') {
       if (!v.paused) v.pause();
       return;
@@ -40,6 +47,12 @@ export function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideo
         <video
           ref={ref}
           src={live.playbackUrl}
+          onLoadedMetadata={(e) => {
+            // 새로 띄운 창(마우스 올림 등)은 길이를 안 뒤에야 끝 장면으로 옮길 수 있다
+            const v = e.currentTarget;
+            if (phase === 'ended') v.currentTime = Math.max(0, v.duration - 0.1);
+            else if (phase === 'live') v.currentTime = offset;
+          }}
           muted
           playsInline
           preload="auto"
@@ -47,10 +60,10 @@ export function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideo
             width: '100%',
             height: '100%',
             objectFit: 'contain',
-            display: phase === 'live' ? 'block' : 'none',
+            display: phase === 'waiting' ? 'none' : 'block',
           }}
         />
-        {phase !== 'live' && (
+        {phase === 'waiting' && (
           <div
             style={{
               position: 'absolute',
@@ -63,9 +76,9 @@ export function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideo
               textAlign: 'center',
             }}
           >
-            {phase === 'waiting'
-              ? `${dayjs(live.startsAt).format('HH:mm:ss')} 시작 예정 (${clock(-offset)} 남음)`
-              : '영상이 끝났어요'}
+            {-offset > 3600
+              ? '아직 시작 전이에요'
+              : `${dayjs(live.startsAt).format('HH:mm:ss')} 시작 예정 (${clock(-offset)} 남음)`}
           </div>
         )}
         <div
@@ -92,6 +105,11 @@ export function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideo
               }}
             >
               LIVE
+            </span>
+          )}
+          {phase === 'ended' && (
+            <span style={{ background: 'rgba(0,0,0,0.6)', borderRadius: 3, padding: '0 5px' }}>
+              영상 끝 · 마지막 장면
             </span>
           )}
           <span>{camera.code}</span>

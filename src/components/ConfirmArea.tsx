@@ -88,8 +88,6 @@ export function ConfirmArea({
         )}
       </header>
 
-      {!compact && <div style={{ marginBottom: 12 }}>이 사람이 찾는 대상이 맞나요?</div>}
-
       <div style={{ display: 'flex', gap: compact ? 12 : 20, alignItems: 'flex-start' }}>
         <figure style={{ margin: 0, width: imgWidth, flex: 'none', textAlign: 'center' }}>
           <img

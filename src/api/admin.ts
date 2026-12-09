@@ -168,21 +168,27 @@ export function useScheduleDemoLive() {
   return useMutation({
     mutationFn: async (v: { cameras: CameraView[]; mode: 'align' | 'reappear' }) => {
       const now = Date.now();
-      const done: { name: string; startsAt: string }[] = [];
-      for (const c of v.cameras.filter((x) => x.liveVideo)) {
-        const r = reappearOf(c);
-        const startMs = !r
-          ? now
-          : v.mode === 'align'
-            ? now + PARK_S * 1000
-            : now + (r.afterPressS - r.appearAtS) * 1000;
-        const startsAt = new Date(startMs).toISOString();
-        await request<S['Camera']>('PATCH', `/cameras/${idServer(c.id)}/live-video`, {
-          body: { starts_at: startsAt, expected_version: c.version } satisfies S['LiveVideoPatch'],
-        });
-        done.push({ name: c.name, startsAt });
-      }
-      return done;
+      // 한꺼번에 보낸다(하나씩 보내면 터널 너머에서 10초 넘게 걸린다). 시각은 누른 순간 기준
+      return Promise.all(
+        v.cameras
+          .filter((x) => x.liveVideo)
+          .map(async (c) => {
+            const r = reappearOf(c);
+            const startMs = !r
+              ? now
+              : v.mode === 'align'
+                ? now + PARK_S * 1000
+                : now + (r.afterPressS - r.appearAtS) * 1000;
+            const startsAt = new Date(startMs).toISOString();
+            await request<S['Camera']>('PATCH', `/cameras/${idServer(c.id)}/live-video`, {
+              body: {
+                starts_at: startsAt,
+                expected_version: c.version,
+              } satisfies S['LiveVideoPatch'],
+            });
+            return { name: c.name, startsAt };
+          }),
+      );
     },
     onSettled: invalidate,
   });

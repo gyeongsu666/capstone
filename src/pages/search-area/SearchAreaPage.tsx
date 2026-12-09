@@ -45,6 +45,11 @@ import { areaLevelColor, statusColor } from '@/theme';
 import { requestNotificationPermission } from '@/utils/alertSignals';
 import { TIMELINE_STEP_MS, TIMELINE_STEPS, timelineSteps } from '@/utils/areaTimeline';
 import { formatSimilarity, formatTime, severityLabel } from '@/utils/format';
+import { useNow } from '@/utils/useNow';
+
+/** 기준 장면부터 지금까지 지난 분 */
+const elapsedMin = (at: string, now: number) =>
+  Math.max(0, Math.floor((now - new Date(at).getTime()) / 60_000));
 
 const LEVEL_LABEL: Record<AreaLevelView, string> = { high: '높음', mid: '중간', low: '낮음' };
 
@@ -150,6 +155,8 @@ export function SearchAreaPage() {
   const { data: zones = [] } = useDangerZones();
   const { data: watch } = useWatch(caseId);
   const { data: alerts = [] } = useAlerts(caseId);
+  // 범위는 몇십 초마다 새로 받지만 경과 시간은 시계에 맞춰 바로 늘린다
+  const now = useNow(10_000);
   // 알림 카드에 마우스를 올리면 지도의 그 카메라를 더 크게 강조
   const [hoveredAlertId, setHoveredAlertId] = useState<string | null>(null);
   const { data: pastAlerts = [] } = usePastAlerts(caseId);
@@ -233,7 +240,7 @@ export function SearchAreaPage() {
       title="현재 위치 수색"
       summary={
         area
-          ? `기준 시각 ${formatTime(area.asOf)} · 마지막 목격 ${basisLabel} (${area.elapsedMinutes}분 경과)`
+          ? `기준 시각 ${formatTime(area.asOf)} · 마지막 목격 ${basisLabel} (${elapsedMin(area.basisObservedAt, now)}분 경과)`
           : undefined
       }
       extra={
@@ -374,7 +381,7 @@ export function SearchAreaPage() {
                   )}
                   <div>
                     <div className="num" style={{ fontSize: 20, fontWeight: 700 }}>
-                      {area.elapsedMinutes}분 경과
+                      {elapsedMin(area.basisObservedAt, now)}분 경과
                     </div>
                     <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
                       {basisLabel} 이후 · 보행 {area.walkingSpeedMps} m/s

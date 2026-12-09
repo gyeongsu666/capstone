@@ -545,7 +545,7 @@ export function RouteTrackingPage() {
           minHeight: 0,
           display: 'flex',
           flexDirection: 'column',
-          padding: '12px 16px 0',
+          padding: '12px 16px 16px',
         }}
       >
         {stale && !searching && !readOnly && (
@@ -612,17 +612,63 @@ export function RouteTrackingPage() {
           style={{ alignSelf: 'flex-start', marginBottom: 8 }}
         />
         <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 16 }}>
-          <div style={{ flex: 1, minWidth: 0, borderRadius: 8, overflow: 'hidden' }}>
-            {mode === 'review' ? (
-              centerContent(false)
-            ) : (
-              <TrackingMap
-                caseId={caseId}
-                route={route}
-                pending={current && !current.outOfFilter ? current : null}
-                activeCameraId={current?.scene.cameraId ?? null}
-              />
-            )}
+          {/* 왼쪽: 검토·지도 + 타임라인/결정 기록. 오른쪽 후보 대기열은 화면 아래까지 늘어난다 */}
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ flex: 1, minHeight: 0, borderRadius: 8, overflow: 'hidden' }}>
+              {mode === 'review' ? (
+                centerContent(false)
+              ) : (
+                <TrackingMap
+                  caseId={caseId}
+                  route={route}
+                  pending={current && !current.outOfFilter ? current : null}
+                  activeCameraId={current?.scene.cameraId ?? null}
+                />
+              )}
+            </div>
+            <div style={{ height: BOTTOM_HEIGHT - 28, flex: 'none' }}>
+              <Card
+                size="small"
+                style={{ height: '100%' }}
+                styles={{ body: { paddingTop: 0, height: '100%', overflow: 'hidden' } }}
+              >
+                <Tabs
+                  size="small"
+                  items={[
+                    {
+                      key: 'timeline',
+                      label: '타임라인',
+                      children: (
+                        <div style={{ height: BOTTOM_HEIGHT - 90, overflow: 'auto' }}>
+                          <TimelineTab
+                            caseId={caseId}
+                            route={route}
+                            pending={!stale && current && !current.outOfFilter ? current : null}
+                          />
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'decisions',
+                      label: `결정 기록 ${decisions.length ? decisions.length : ''}`,
+                      children: (
+                        <div style={{ height: BOTTOM_HEIGHT - 90, overflow: 'auto' }}>
+                          <DecisionLog
+                            decisions={decisions}
+                            onRevert={onRevert}
+                            revertingId={
+                              revert.isPending ? (revert.variables?.decisionId ?? null) : null
+                            }
+                            readOnly={readOnly}
+                            loading={decisionsLoading}
+                          />
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            </div>
           </div>
           <aside
             style={{
@@ -652,48 +698,6 @@ export function RouteTrackingPage() {
             {queuePanel}
           </aside>
         </div>
-      </div>
-
-      <div style={{ height: BOTTOM_HEIGHT, flex: 'none', padding: '12px 16px 16px' }}>
-        <Card
-          size="small"
-          style={{ height: '100%' }}
-          styles={{ body: { paddingTop: 0, height: '100%', overflow: 'hidden' } }}
-        >
-          <Tabs
-            size="small"
-            items={[
-              {
-                key: 'timeline',
-                label: '타임라인',
-                children: (
-                  <div style={{ height: BOTTOM_HEIGHT - 90, overflow: 'auto' }}>
-                    <TimelineTab
-                      caseId={caseId}
-                      route={route}
-                      pending={!stale && current && !current.outOfFilter ? current : null}
-                    />
-                  </div>
-                ),
-              },
-              {
-                key: 'decisions',
-                label: `결정 기록 ${decisions.length ? decisions.length : ''}`,
-                children: (
-                  <div style={{ height: BOTTOM_HEIGHT - 90, overflow: 'auto' }}>
-                    <DecisionLog
-                      decisions={decisions}
-                      onRevert={onRevert}
-                      revertingId={revert.isPending ? (revert.variables?.decisionId ?? null) : null}
-                      readOnly={readOnly}
-                      loading={decisionsLoading}
-                    />
-                  </div>
-                ),
-              },
-            ]}
-          />
-        </Card>
       </div>
     </>
   );
