@@ -284,3 +284,14 @@ def test_clock_tolerance_keeps_slightly_early_scene_for_review():
     # 같은 시각의 시간이 맞는 후보보다는 뒤(감점)
     both = run([row(3, 3, 50, 0.7), row(4, 3, 50, 0.69)], direction="forward")
     assert all(x.time_feasible is False for x in both)
+
+
+def test_path_line_drops_out_and_back_to_camera_on_road():
+    """길 위에 놓인 카메라를 지나갈 때 카메라 실제 위치로 갔다 돌아오는 가지를 그리지 않는다."""
+    g = Graph()
+    for i, xy in {1: (0, 0), 9: (1, 0.1), 2: (2, 0)}.items():
+        g.nodes[i] = xy
+    on_road = (1.0, 0.0)
+    g.add_edge(EdgeInfo(1, 1, 9, 1, 1, 1, [(0, 0), on_road, (1, 0.1)]))
+    g.add_edge(EdgeInfo(2, 9, 2, 1, 1, 1, [(1, 0.1), on_road, (2, 0)]))
+    assert path_line(g, [1, 9, 2]) == [(0, 0), on_road, (2, 0)]

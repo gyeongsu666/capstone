@@ -261,12 +261,20 @@ def oriented_coords(g: Graph, e: EdgeInfo, start: int) -> list[tuple[float, floa
 
 
 def path_line(g: Graph, nodes: list[int]) -> list[tuple[float, float]]:
-    """노드 순서대로 간선 경로선을 이은 좌표(중복 점 제거)."""
+    """노드 순서대로 간선 경로선을 이은 좌표(중복 점 제거).
+    길 가까이 있어 길 위에 놓인 카메라를 지나가면 간선이 '길 위 점 → 카메라 실제 위치 → 같은 길 위 점'으로
+    갔다 돌아오므로, 이런 왕복(A, B, A)은 A 하나로 줄인다."""
     out: list[tuple[float, float]] = []
     for u, v in zip(nodes, nodes[1:]):
         e = g.edge(u, v)
         part = oriented_coords(g, e, u) if e else [g.nodes[u], g.nodes[v]]
-        out.extend(part if not out else part[1:] if part[0] == out[-1] else part)
+        for p in (part[1:] if out and part[0] == out[-1] else part):
+            if out and p == out[-1]:
+                continue
+            if len(out) >= 2 and p == out[-2]:
+                out.pop()  # 왕복: 방금 넣은 꼭짓점을 빼고 A에 머문다
+                continue
+            out.append(p)
     return out
 
 

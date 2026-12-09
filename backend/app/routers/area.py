@@ -108,12 +108,13 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
     dist, prev = dijkstra(graph, node_id)
     silent = silent_cameras(db, case, graph, dist, basis_time, now, max_speed, node_id)
     pdist = penalized_distances(dist, prev, node_id, exit_node=exit_node, silent_cameras=silent)
-    # 높음·중간: 안 찍힌 카메라 지점을 막고 다시 계산(카메라를 지나지 않는 샛길은 남는다). 낮음: 감점만(피해 갔을 가능성)
+    # 안 찍힌 카메라 지점을 막고 다시 계산해 세 단계 모두에 쓴다(카메라를 지나지 않는 샛길은 남는다).
+    # 그 카메라 너머는 범위에서 뺀다(감시하던 카메라에 안 찍혔으면 그쪽으로 가지 않았다고 본다)
     strict = pdist
     if silent:
         bdist, bprev = dijkstra(graph, node_id, blocked=camera_block_nodes(graph, silent))
         strict = penalized_distances(bdist, bprev, node_id, exit_node=exit_node)
-        pdist = {n: min(d, strict.get(n, d)) for n, d in pdist.items()}  # 낮음이 높음·중간을 항상 감싸게
+        pdist = strict
 
     elapsed = max(0.0, (now - basis_time).total_seconds())
     hazards = [Hazard(z.id, z.name, z.severity, parse_geojson(gj))
@@ -129,7 +130,7 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
     names = dict(db.execute(select(Node.id, Node.name).where(Node.id.in_(silent))).all()) if silent else {}
     if silent:
         warnings.append({"code": "ABSENCE_APPLIED",
-                         "message": f"{', '.join(sorted(names.values()))}에 나타나지 않아 그 너머는 낮음 범위에만 넣었어요.",
+                         "message": f"{', '.join(sorted(names.values()))}에 나타나지 않아 그 너머는 범위에서 뺐어요.",
                          "related_video_ids": []})
     if result.data_edges:
         warnings.append({"code": "ROUTE_DATA_EDGE",

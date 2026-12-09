@@ -2516,7 +2516,7 @@ class SearchArea(BaseModel):
     absent_cameras: Annotated[
         list[AreaAbsentCamera],
         Field(
-            description="안 찍힌 카메라. 높음·중간 단계는 이 카메라 지점을 지나는 길을 막고(카메라를 지나지 않는 샛길은 남김), 낮음 단계에만 그 너머를 넣는다. 있으면 warnings에 ABSENCE_APPLIED도 붙는다."
+            description="안 찍힌 카메라. 세 단계 모두 이 카메라 지점을 지나는 길을 막아 그 너머를 범위에서 뺀다(카메라를 지나지 않는 샛길은 남김). 있으면 warnings에 ABSENCE_APPLIED도 붙는다."
         ),
     ]
 
