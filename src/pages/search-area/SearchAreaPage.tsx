@@ -25,7 +25,8 @@ import { LiveAlertCard } from '@/components/LiveAlertCard';
 import { SceneThumbnail } from '@/components/SceneThumbnail';
 import { VideoPlayerModal } from '@/components/VideoPlayer';
 import { AreaTimeline } from '@/pages/search-area/AreaTimeline';
-import { LiveFeeds } from '@/pages/search-area/LiveFeeds';
+import { DemoReappearButton } from '@/pages/search-area/DemoReappearButton';
+import { LiveFeed, LiveFeeds } from '@/pages/search-area/LiveFeeds';
 import {
   CameraLayer,
   DangerZoneLayer,
@@ -149,6 +150,8 @@ export function SearchAreaPage() {
   const { data: zones = [] } = useDangerZones();
   const { data: watch } = useWatch(caseId);
   const { data: alerts = [] } = useAlerts(caseId);
+  // 알림 카드에 마우스를 올리면 지도의 그 카메라를 더 크게 강조
+  const [hoveredAlertId, setHoveredAlertId] = useState<string | null>(null);
   const { data: pastAlerts = [] } = usePastAlerts(caseId);
   const setWatch = useSetWatch(caseId);
   const decideAlert = useDecideAlert(caseId);
@@ -319,9 +322,17 @@ export function SearchAreaPage() {
               <CameraLayer cameras={cameras} showSectors={false} absentCameraIds={absentIds} />
             )}
             {alerts.map((a) => {
-              const pos = findCamera(cameras, a.cameraId)?.location;
-              return pos ? (
-                <LiveAlertMarker key={a.id} position={pos} label={`${a.cameraCode} 출현`} />
+              const cam = findCamera(cameras, a.cameraId);
+              return cam ? (
+                <LiveAlertMarker
+                  key={a.id}
+                  position={cam.location}
+                  label={`${a.cameraCode} 출현`}
+                  highlighted={hoveredAlertId === a.id}
+                  hoverContent={
+                    cam.liveVideo ? <LiveFeed camera={cam} live={cam.liveVideo} /> : undefined
+                  }
+                />
               ) : null;
             })}
           </KakaoMap>
@@ -329,19 +340,24 @@ export function SearchAreaPage() {
         panel={
           <>
             {alerts.map((a) => (
-              <LiveAlertCard
+              <div
                 key={a.id}
-                alert={a}
-                onRespond={readOnly ? undefined : (k) => onRespond(a, k === 'yes')}
-                responding={
-                  decideAlert.isPending && decideAlert.variables?.alertId === a.id
-                    ? decideAlert.variables.yes
-                      ? 'yes'
-                      : 'no'
-                    : null
-                }
-                onPlay={() => setPlaying({ kind: 'case', id: a.sceneId })}
-              />
+                onMouseEnter={() => setHoveredAlertId(a.id)}
+                onMouseLeave={() => setHoveredAlertId(null)}
+              >
+                <LiveAlertCard
+                  alert={a}
+                  onRespond={readOnly ? undefined : (k) => onRespond(a, k === 'yes')}
+                  responding={
+                    decideAlert.isPending && decideAlert.variables?.alertId === a.id
+                      ? decideAlert.variables.yes
+                        ? 'yes'
+                        : 'no'
+                      : null
+                  }
+                  onPlay={() => setPlaying({ kind: 'case', id: a.sceneId })}
+                />
+              </div>
             ))}
 
             <Card size="small" title="마지막 목격">
@@ -428,7 +444,10 @@ export function SearchAreaPage() {
               </Card>
             )}
 
-            <LiveFeeds cameras={cameras} />
+            <LiveFeeds
+              cameras={cameras}
+              extra={readOnly ? undefined : <DemoReappearButton cameras={cameras} />}
+            />
 
             <Card
               size="small"

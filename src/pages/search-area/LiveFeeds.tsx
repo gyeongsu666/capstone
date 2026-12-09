@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Card } from 'antd';
 import dayjs from 'dayjs';
 import type { CameraView, LiveVideoView } from '@/api/view';
@@ -8,7 +8,8 @@ import { useNow } from '@/utils/useNow';
 /** 실시간보다 이만큼 벌어지면 재생 위치를 맞춘다(초) */
 const DRIFT_S = 1.5;
 
-function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideoView }) {
+/** 시연용 실시간 영상 한 대: 감시 워커와 같은 위치(지금 - 시작 시각)를 재생한다 */
+export function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideoView }) {
   const ref = useRef<HTMLVideoElement>(null);
   const now = useNow(1000);
   const { phase, offset } = livePhase(live, now);
@@ -117,11 +118,11 @@ function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideoView })
 }
 
 /** 수색 화면: 시연용 실시간 영상이 있는 카메라를 실시간 카메라처럼 보여 준다 */
-export function LiveFeeds({ cameras }: { cameras: CameraView[] }) {
+export function LiveFeeds({ cameras, extra }: { cameras: CameraView[]; extra?: ReactNode }) {
   const feeds = cameras.filter((c) => c.liveVideo);
   if (!feeds.length) return null;
   return (
-    <Card size="small" title="실시간 카메라">
+    <Card size="small" title="실시간 카메라" extra={extra}>
       {feeds.map((c) => (
         <LiveFeed key={c.id} camera={c} live={c.liveVideo!} />
       ))}

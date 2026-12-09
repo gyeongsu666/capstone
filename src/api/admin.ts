@@ -25,6 +25,7 @@ import {
   fromServerVideo,
   fromServerVideoStats,
   type AnalysisStatusView,
+  type CameraView,
   type DangerKindView,
   type LatLngView,
   type PersonTypeView,
@@ -139,6 +140,51 @@ export function useRescheduleLiveVideo() {
         body: { starts_at: v.startsAt, expected_version: v.version } satisfies S['LiveVideoPatch'],
       }),
     onSuccess: invalidate,
+  });
+}
+
+/**
+ * 시연 시나리오: 현재 위치 수색 화면의 "재등장 시작"을 누르면 이 카메라들의 실시간 영상에서
+ * 대상이 누른 뒤 afterPressS초에 나타나도록 시작 시각을 맞춘다(appearAtS = 영상 안 등장 위치).
+ * 목록에 없는 실시간 카메라(9·10·11_none)는 누른 순간 시작해 "안 찍힘"을 보여 준다.
+ */
+export const DEMO_REAPPEAR = [
+  { cameraName: '7', appearAtS: 70, afterPressS: 20 },
+  { cameraName: '6', appearAtS: 47, afterPressS: 50 },
+] as const;
+
+/** 재등장 카메라를 시연 시각 맞추기 때 미뤄 두는 시간(버튼을 누르기 전에 재생되지 않게) */
+const PARK_S = 24 * 3600;
+
+const reappearOf = (c: CameraView) => DEMO_REAPPEAR.find((r) => r.cameraName === c.name);
+
+/**
+ * 시연용 실시간 영상 시작 시각을 한꺼번에 바꾼다(카메라마다 PATCH live-video).
+ * - align: 안 찍힘 카메라는 지금 시작, 재등장 카메라는 하루 뒤로 미룸
+ * - reappear: 안 찍힘 카메라는 지금 다시 시작, 재등장 카메라는 DEMO_REAPPEAR대로
+ */
+export function useScheduleDemoLive() {
+  const invalidate = useInvalidateMap();
+  return useMutation({
+    mutationFn: async (v: { cameras: CameraView[]; mode: 'align' | 'reappear' }) => {
+      const now = Date.now();
+      const done: { name: string; startsAt: string }[] = [];
+      for (const c of v.cameras.filter((x) => x.liveVideo)) {
+        const r = reappearOf(c);
+        const startMs = !r
+          ? now
+          : v.mode === 'align'
+            ? now + PARK_S * 1000
+            : now + (r.afterPressS - r.appearAtS) * 1000;
+        const startsAt = new Date(startMs).toISOString();
+        await request<S['Camera']>('PATCH', `/cameras/${idServer(c.id)}/live-video`, {
+          body: { starts_at: startsAt, expected_version: c.version } satisfies S['LiveVideoPatch'],
+        });
+        done.push({ name: c.name, startsAt });
+      }
+      return done;
+    },
+    onSettled: invalidate,
   });
 }
 
