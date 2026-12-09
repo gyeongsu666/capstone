@@ -30,7 +30,9 @@ from app.search_algo import minutes
 
 log = logging.getLogger("watch")
 SAMPLE_FPS = 4.0
-EVAL_AFTER_FRAMES = 3  # 트랙이 이만큼 보이면 한 번 평가
+# 트랙이 이만큼 보일 때마다 그사이 가장 잘 찍힌 장면으로 다시 평가(처음 몇 장이 흐릿해도 놓치지 않게).
+# 알림은 트랙마다 한 번(watch_alerts_track_key)이라 기준을 넘은 뒤에는 더 보지 않는다.
+EVAL_AT_FRAMES = (3, 10, 25)
 HEARTBEAT_TTL = 30
 COVERAGE_EVERY_S = 10.0  # 감시 시간대 기록을 늘리는 간격
 COVERAGE_GAP_S = 20.0  # 이보다 오래 끊기면 새 구간(그 사이는 본 시간에서 빠진다)
@@ -239,17 +241,22 @@ class CameraRunner(threading.Thread):
             if area > self.best.get(no, (-1, None))[0]:
                 self.best[no] = (area, frame[y1:y2, x1:x2].copy())
             self.seen[no] = self.seen.get(no, 0) + 1
-            if self.seen[no] < EVAL_AFTER_FRAMES:
+            if self.seen[no] not in EVAL_AT_FRAMES:
                 continue
-            self.evaluated.add(no)
+            if self.seen[no] == EVAL_AT_FRAMES[-1]:
+                self.evaluated.add(no)
             crop = self.best.pop(no)[1]
             vector = [float(x) for x in m["encoder"].embed(crop)]
+            alerted = False
             for wc in cfg.cases:
                 score = cosine(vector, wc.query)
                 level = classify_level(score, wc.threshold, cfg.high)
                 if level:
                     save_alert(wc, self.camera_id, self.session_id, no, score, level, crop, m["cv2"], cfg.high, cfg,
                                m["encoder"].model_id)
+                    alerted = True
+            if alerted and len(cfg.cases) == 1:
+                self.evaluated.add(no)
 
     def run(self) -> None:
         m = self.models_factory()
