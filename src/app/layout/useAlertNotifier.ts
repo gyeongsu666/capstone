@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/api/queryKeys';
 import { usePendingCount } from '@/api/search';
 import { playAlertSound, showBrowserNotification } from '@/utils/alertSignals';
 
@@ -9,6 +11,7 @@ import { playAlertSound, showBrowserNotification } from '@/utils/alertSignals';
  */
 export function useAlertNotifier() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const { data } = usePendingCount();
   const prev = useRef<Map<string, number> | null>(null);
 
@@ -19,6 +22,8 @@ export function useAlertNotifier() {
     if (prev.current) {
       for (const [caseId, count] of now) {
         if (count > (prev.current.get(caseId) ?? 0)) {
+          // 알림음과 같은 순간에 그 사건의 알림 카드·지도 표시도 받는다(따로 폴링하면 최대 한 주기 늦음)
+          void qc.invalidateQueries({ queryKey: queryKeys.search.alerts(caseId) });
           playAlertSound();
           showBrowserNotification(
             '실시간 출현 알림',
@@ -30,7 +35,7 @@ export function useAlertNotifier() {
       }
     }
     prev.current = now;
-  }, [data, navigate]);
+  }, [data, navigate, qc]);
 
   return data;
 }

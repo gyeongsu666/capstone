@@ -13,7 +13,7 @@ import {
 } from '@/api/view';
 
 /** 출현 알림·미처리 수 폴링 간격(요청서 5장) */
-const ALERT_POLL_MS = 2500;
+const ALERT_POLL_MS = 1500;
 /** 감시 상태 폴링 간격 */
 const WATCH_POLL_MS = 5000;
 /** 현재 위치 범위: 화면을 열 때와 이 간격마다 지금 시각 기준으로 다시 받는다(서버가 조회할 때 계산) */
