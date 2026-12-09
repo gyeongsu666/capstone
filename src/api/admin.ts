@@ -109,21 +109,25 @@ export function useDeleteCamera() {
 // ---------- 시연용 실시간 영상 ----------
 // 카메라에 영상을 올리고 시작 시각을 정하면 그 시각부터 실시간 카메라처럼 감시한다(시작 전 대기, 끝나면 멈춤).
 
-/** 영상 올리기(서버가 브라우저용 MP4로 바꾸느라 몇 초 걸릴 수 있다) */
+/** 영상 올리기(서버가 브라우저용 MP4로 바꾸느라 몇 초 걸릴 수 있다). `progress`로 업로드 진행을 알려 준다 */
 export function useUploadLiveVideo() {
   const invalidate = useInvalidateMap();
-  return useMutation({
+  const [progress, setProgress] = useState<UploadProgressView | null>(null);
+  const mutation = useMutation({
     mutationFn: (v: { id: string; version: number; file: File; startsAt: string }) => {
       const form = new FormData();
       form.append('file', v.file);
       form.append('starts_at', v.startsAt);
       form.append('expected_version', String(v.version));
+      setProgress({ sent: 0, total: v.file.size });
       return request<S['Camera']>('PUT', `/cameras/${idServer(v.id)}/live-video`, {
         formData: form,
+        onUploadProgress: (sent, total) => setProgress({ sent, total }),
       });
     },
     onSuccess: invalidate,
   });
+  return { ...mutation, progress };
 }
 
 /** 시작 시각만 바꾸기 */

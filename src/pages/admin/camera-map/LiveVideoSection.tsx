@@ -1,5 +1,15 @@
-import { useState } from 'react';
-import { App, Button, DatePicker, Popconfirm, Space, Tag, Typography, Upload } from 'antd';
+import { useEffect, useState } from 'react';
+import {
+  App,
+  Button,
+  DatePicker,
+  Popconfirm,
+  Progress,
+  Space,
+  Tag,
+  Typography,
+  Upload,
+} from 'antd';
 import { UploadOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useDeleteLiveVideo, useRescheduleLiveVideo, useUploadLiveVideo } from '@/api/admin';
@@ -43,6 +53,19 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
   const [startsAt, setStartsAt] = useState<Dayjs | null>(null);
   const [newStart, setNewStart] = useState<Dayjs | null>(null);
   const showUpload = !live || replacing;
+  const sending = upload.isPending;
+  const p = upload.progress;
+  const percent = p && p.total > 0 ? Math.floor((p.sent / p.total) * 100) : 0;
+  // 다 보냈는데 응답 전: 서버가 재생용 영상으로 바꾸는 중
+  const converting = sending && !!p && p.sent >= p.total;
+
+  // 업로드 중 새로고침·탭 닫기 경고(끊기면 등록되지 않음)
+  useEffect(() => {
+    if (!sending) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [sending]);
   // 기본 시작 시각: 2분 뒤 정각 초
   const defaultStart = () => dayjs().add(2, 'minute').startOf('minute');
 
@@ -187,9 +210,24 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
               </Button>
             )}
           </Space>
-          {upload.isPending && (
-            <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
-              재생용 영상으로 바꾸는 중이에요. 영상 길이에 따라 몇 초~몇 분 걸려요.
+          {sending && p && (
+            <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.65)' }}>
+              <Progress
+                percent={converting ? 100 : percent}
+                status="active"
+                size="small"
+                format={() => (converting ? '변환 중' : `${percent}%`)}
+              />
+              {converting
+                ? '업로드 완료. 재생용 영상으로 바꾸는 중이에요. 영상 길이에 따라 몇 초~몇 분 걸려요.'
+                : `업로드 중 (${mb(p.sent)} / ${mb(p.total)}). 끝날 때까지 다른 카메라를 고르거나 새로고침하지 마세요.`}
+            </div>
+          )}
+          {upload.isError && (
+            <span style={{ fontSize: 12, color: '#ff4d4f' }}>
+              {isApiError(upload.error, 'NETWORK_ERROR')
+                ? '업로드 중 서버 연결이 끊겼어요. 영상은 등록되지 않았어요. 다시 올려 주세요.'
+                : '영상을 올리지 못했어요. 다시 올려 주세요.'}
             </span>
           )}
         </Space>
@@ -197,3 +235,5 @@ export function LiveVideoSection({ camera }: { camera: CameraView }) {
     </div>
   );
 }
+
+const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)}MB`;
