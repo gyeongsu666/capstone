@@ -1,7 +1,7 @@
 import { App, Button, Descriptions, Typography } from 'antd';
 import { FieldTimeOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useAlignDemoTimes, useScheduleDemoLive } from '@/api/admin';
+import { DEMO_REAPPEAR, useAlignDemoTimes, useScheduleDemoLive } from '@/api/admin';
 import { useCameras } from '@/api/map';
 import { isApiError } from '@/api/client';
 import type { DemoAlignView } from '@/api/view';
@@ -38,7 +38,7 @@ function ResultBody({ r, live }: { r: DemoAlignView; live: LiveResult }) {
               ? live
                   .map(
                     (l) =>
-                      `${l.name} ${dayjs(l.startsAt).diff(dayjs(), 'hour') >= 1 ? '재등장 버튼 대기' : '지금 시작'}`,
+                      `${l.name} ${DEMO_REAPPEAR.some((r) => r.cameraName === l.name) ? '재등장 버튼 대기' : '감시 켤 때 시작'}`,
                   )
                   .join(' · ')
               : '없음'}
@@ -71,7 +71,7 @@ export function DemoAlignButton() {
   const run = () =>
     align.mutate(60, {
       onSuccess: async (r) => {
-        // 안 찍힘 카메라 실시간 영상은 지금 시작, 재등장 카메라는 수색 화면 버튼을 기다린다
+        // 실시간 영상은 모두 미뤄 둔다(안 찍힘 카메라는 감시를 켤 때, 재등장 카메라는 수색 화면 버튼으로 시작)
         let live: LiveResult;
         try {
           live = await scheduleLive.mutateAsync({ cameras, mode: 'align' });
@@ -108,9 +108,9 @@ export function DemoAlignButton() {
             <Typography.Paragraph style={{ marginBottom: 0 }}>
               녹화 영상을 모두 같은 만큼 옮겨, 가장 늦게 끝나는 영상이 1분 전에 끝나게 해요. 카메라
               사이 간격은 그대로예요. 장면, 판단 기록의 관찰 시각, 그 장면을 쓴 사건의 마지막 목격
-              시각도 함께 옮기고, 지난 검색은 다시 검색해야 해요. 실시간 영상은 안 찍힘 카메라만
-              지금 시작하고, 재등장 카메라(7·6)는 현재 위치 수색 화면의 &quot;재등장 시작&quot;
-              버튼을 누를 때 시작해요. 시연용 기능이에요.
+              시각도 함께 옮기고, 지난 검색은 다시 검색해야 해요. 실시간 영상은 안 찍힘 카메라는
+              실시간 감시를 켤 때, 재등장 카메라(7·6)는 현재 위치 수색 화면의 &quot;재등장
+              시작&quot; 버튼을 누를 때 시작해요. 시연용 기능이에요.
             </Typography.Paragraph>
           ),
           onOk: run,

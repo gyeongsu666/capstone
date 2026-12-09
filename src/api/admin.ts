@@ -146,39 +146,48 @@ export function useRescheduleLiveVideo() {
 /**
  * 시연 시나리오: 현재 위치 수색 화면의 "재등장 시작"을 누르면 이 카메라들의 실시간 영상에서
  * 대상이 누른 뒤 afterPressS초에 나타나도록 시작 시각을 맞춘다(appearAtS = 영상 안 등장 위치).
- * 목록에 없는 실시간 카메라(9·10·11_none)는 누른 순간 시작해 "안 찍힘"을 보여 준다.
+ * 목록에 없는 실시간 카메라(9·10·11_none)는 실시간 감시를 켤 때 시작해 "안 찍힘"을 보여 준다.
  */
 export const DEMO_REAPPEAR = [
   { cameraName: '7', appearAtS: 70, afterPressS: 20 },
   { cameraName: '6', appearAtS: 47, afterPressS: 50 },
 ] as const;
 
-/** 재등장 카메라를 시연 시각 맞추기 때 미뤄 두는 시간(버튼을 누르기 전에 재생되지 않게) */
+/** 재등장 시작을 누르면 사건 유사도 기준을 이 값까지 낮춘다(실시간 영상은 녹화보다 점수가 낮게 나와서) */
+export const DEMO_REAPPEAR_THRESHOLD = 0.4;
+
+/** 시연 시각 맞추기 때 실시간 영상을 미뤄 두는 시간(감시·버튼 전에 재생되지 않게) */
 const PARK_S = 24 * 3600;
 
 const reappearOf = (c: CameraView) => DEMO_REAPPEAR.find((r) => r.cameraName === c.name);
 
 /**
  * 시연용 실시간 영상 시작 시각을 한꺼번에 바꾼다(카메라마다 PATCH live-video).
- * - align: 안 찍힘 카메라는 지금 시작, 재등장 카메라는 하루 뒤로 미룸
- * - reappear: 안 찍힘 카메라는 지금 다시 시작, 재등장 카메라는 DEMO_REAPPEAR대로
+ * - align: 모두 하루 뒤로 미룸
+ * - watch(감시 켬): 안 찍힘 카메라만 지금 시작
+ * - reappear(재등장 시작): 재등장 카메라만 DEMO_REAPPEAR대로
  */
 export function useScheduleDemoLive() {
   const invalidate = useInvalidateMap();
   return useMutation({
-    mutationFn: async (v: { cameras: CameraView[]; mode: 'align' | 'reappear' }) => {
+    mutationFn: async (v: { cameras: CameraView[]; mode: 'align' | 'watch' | 'reappear' }) => {
       const now = Date.now();
       // 한꺼번에 보낸다(하나씩 보내면 터널 너머에서 10초 넘게 걸린다). 시각은 누른 순간 기준
       return Promise.all(
         v.cameras
-          .filter((x) => x.liveVideo)
+          .filter(
+            (x) =>
+              x.liveVideo &&
+              (v.mode === 'align' || (v.mode === 'reappear') === Boolean(reappearOf(x))),
+          )
           .map(async (c) => {
             const r = reappearOf(c);
-            const startMs = !r
-              ? now
-              : v.mode === 'align'
+            const startMs =
+              v.mode === 'align'
                 ? now + PARK_S * 1000
-                : now + (r.afterPressS - r.appearAtS) * 1000;
+                : r
+                  ? now + (r.afterPressS - r.appearAtS) * 1000
+                  : now;
             const startsAt = new Date(startMs).toISOString();
             await request<S['Camera']>('PATCH', `/cameras/${idServer(c.id)}/live-video`, {
               body: {

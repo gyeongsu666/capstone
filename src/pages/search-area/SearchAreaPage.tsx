@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, App, Badge, Button, Card, List, Spin, Tag, type BadgeProps } from 'antd';
 import { NodeIndexOutlined, ReloadOutlined, WarningFilled } from '@ant-design/icons';
+import { useScheduleDemoLive } from '@/api/admin';
 import { useCaseView } from '@/api/cases';
 import { isApiError } from '@/api/client';
 import { useCameras, useDangerZones } from '@/api/map';
@@ -44,6 +45,7 @@ import { findCamera, toRouteMap } from '@/pages/route-tracking/routeMap';
 import { areaLevelColor, statusColor } from '@/theme';
 import { requestNotificationPermission } from '@/utils/alertSignals';
 import { TIMELINE_STEP_MS, TIMELINE_STEPS, timelineSteps } from '@/utils/areaTimeline';
+import { useIsAdmin } from '@/stores/auth';
 import { formatSimilarity, formatTime, severityLabel } from '@/utils/format';
 import { useNow } from '@/utils/useNow';
 
@@ -161,6 +163,8 @@ export function SearchAreaPage() {
   const [hoveredAlertId, setHoveredAlertId] = useState<string | null>(null);
   const { data: pastAlerts = [] } = usePastAlerts(caseId);
   const setWatch = useSetWatch(caseId);
+  const isAdmin = useIsAdmin();
+  const scheduleLive = useScheduleDemoLive();
   const decideAlert = useDecideAlert(caseId);
   const { layers, toggle } = useLayerToggle<LayerKey>({
     area: true,
@@ -222,8 +226,11 @@ export function SearchAreaPage() {
     // 사용자 동작 안에서 브라우저 알림 권한을 묻는다(권한 창을 기다리지 않고 감시는 바로 시작)
     if (turnOn) void requestNotificationPermission();
     setWatch.mutate(turnOn, {
-      onSuccess: () =>
-        message.success(turnOn ? '실시간 감시를 시작했어요.' : '실시간 감시를 멈췄어요.'),
+      onSuccess: () => {
+        message.success(turnOn ? '실시간 감시를 시작했어요.' : '실시간 감시를 멈췄어요.');
+        // 시연: 감시를 켜는 순간 안 찍힘 카메라(none) 실시간 영상을 시작한다(관리자만 바꿀 수 있음)
+        if (turnOn && isAdmin) scheduleLive.mutate({ cameras, mode: 'watch' });
+      },
       onError: (e) =>
         message.error(
           isApiError(e, 'VERSION_CONFLICT')
@@ -453,7 +460,9 @@ export function SearchAreaPage() {
 
             <LiveFeeds
               cameras={cameras}
-              extra={readOnly ? undefined : <DemoReappearButton cameras={cameras} />}
+              extra={
+                readOnly ? undefined : <DemoReappearButton caseId={caseId} cameras={cameras} />
+              }
             />
 
             <Card
