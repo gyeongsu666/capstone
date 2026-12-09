@@ -1986,7 +1986,7 @@ export interface components {
             warnings: components["schemas"]["Warning"][];
             /** @description 범위가 닿은 '이 너머 길 정보 없음' 지점. 있으면 warnings에 ROUTE_DATA_EDGE도 붙는다. 길 지도가 없으면 빈 배열. */
             data_edges: components["schemas"]["AreaDataEdge"][];
-            /** @description 안 찍힌 카메라. 높음·중간 단계는 이 카메라 지점을 지나는 길을 막고(카메라를 지나지 않는 샛길은 남김), 낮음 단계에만 그 너머를 넣는다. 있으면 warnings에 ABSENCE_APPLIED도 붙는다. */
+            /** @description 안 찍힌 카메라. 세 단계 모두 이 카메라 지점을 지나는 길을 막아 그 너머를 범위에서 뺀다(카메라를 지나지 않는 샛길은 남김). 있으면 warnings에 ABSENCE_APPLIED도 붙는다. */
             absent_cameras: components["schemas"]["AreaAbsentCamera"][];
         };
         /** @description 캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분. 시연용 실시간 영상은 시작 전 waiting(LIVE_NOT_STARTED), 끝난 뒤 ended(LIVE_ENDED). 둘은 장애가 아니라 전체 상태 watching에 포함된다. */

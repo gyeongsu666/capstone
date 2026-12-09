@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.8.1",
+    "version": "1.8.2",
     "description": "LEFT(구 ReFind) API 계약 1.8.1. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을, 1.6.0은 모든 시간대 검색(direction=all)과 기준 장면 표시를, 1.7.0은 범위의 '길 정보 끝' 지점을, 1.8.0은 안 찍힌 카메라로 범위 좁히기를, 1.8.1은 카메라 시계 오차 여유(60초)를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
@@ -29663,7 +29663,7 @@
             "items": {
               "$ref": "#/components/schemas/AreaAbsentCamera"
             },
-            "description": "안 찍힌 카메라. 높음·중간 단계는 이 카메라 지점을 지나는 길을 막고(카메라를 지나지 않는 샛길은 남김), 낮음 단계에만 그 너머를 넣는다. 있으면 warnings에 ABSENCE_APPLIED도 붙는다."
+            "description": "안 찍힌 카메라. 세 단계 모두 이 카메라 지점을 지나는 길을 막아 그 너머를 범위에서 뺀다(카메라를 지나지 않는 샛길은 남김). 있으면 warnings에 ABSENCE_APPLIED도 붙는다."
           }
         },
         "required": [
@@ -32898,6 +32898,13 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.8.2",
+      "date": "2026-12-10",
+      "changes": [
+        "안 찍힌 카메라(absent_cameras)가 있으면 낮음 단계도 그 카메라 지점을 막아 그 너머를 세 단계 모두에서 뺌(이전: 낮음에만 넣음). 스키마 모양은 그대로(설명만 바뀜)"
+      ]
+    },
     {
       "version": "1.8.1",
       "date": "2026-12-05",

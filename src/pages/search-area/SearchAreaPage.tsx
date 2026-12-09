@@ -49,6 +49,9 @@ import { useIsAdmin } from '@/stores/auth';
 import { formatSimilarity, formatTime, severityLabel } from '@/utils/format';
 import { useNow } from '@/utils/useNow';
 
+/** 실시간 출현 표시를 지도에 두는 시간(사람이 찍힌 시각부터). 그 뒤엔 화면 밖으로 지나간 것으로 본다 */
+const ALERT_MARKER_MS = 30_000;
+
 /** 기준 장면부터 지금까지 지난 분 */
 const elapsedMin = (at: string, now: number) =>
   Math.max(0, Math.floor((now - new Date(at).getTime()) / 60_000));
@@ -159,6 +162,7 @@ export function SearchAreaPage() {
   const { data: alerts = [] } = useAlerts(caseId);
   // 범위는 몇십 초마다 새로 받지만 경과 시간은 시계에 맞춰 바로 늘린다
   const now = useNow(10_000);
+  const markerNow = useNow(2_000);
   // 알림 카드에 마우스를 올리면 지도의 그 카메라를 더 크게 강조
   const [hoveredAlertId, setHoveredAlertId] = useState<string | null>(null);
   const { data: pastAlerts = [] } = usePastAlerts(caseId);
@@ -337,7 +341,9 @@ export function SearchAreaPage() {
             )}
             {alerts.map((a) => {
               const cam = findCamera(cameras, a.cameraId);
-              return cam ? (
+              // 지도 표시는 찍힌 뒤 잠깐만(지나가면 사라짐). 알림 카드에 마우스를 올리면 다시 보인다
+              const fresh = markerNow - new Date(a.seenAt).getTime() < ALERT_MARKER_MS;
+              return cam && (fresh || hoveredAlertId === a.id) ? (
                 <LiveAlertMarker
                   key={a.id}
                   position={cam.location}
