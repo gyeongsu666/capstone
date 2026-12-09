@@ -62,6 +62,52 @@ interface RequestOptions {
    * (서버는 생성·업로드·검색·판단·번복·재처리 POST에 이 헤더를 요구한다.)
    */
   idempotencyKey?: string;
+  /** 파일 업로드 진행(보낸 바이트, 전체 바이트). 주면 fetch 대신 XMLHttpRequest로 보낸다(fetch는 업로드 진행을 모름) */
+  onUploadProgress?: (loaded: number, total: number) => void;
+}
+
+/** XMLHttpRequest로 보내고 응답을 fetch Response로 바꾼다(에러 처리를 fetch 경로와 같이 쓰려고) */
+function sendWithProgress(
+  method: Method,
+  url: string,
+  headers: Record<string, string>,
+  body: BodyInit | undefined,
+  signal: AbortSignal | undefined,
+  onUploadProgress: (loaded: number, total: number) => void,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.withCredentials = true;
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onUploadProgress(e.loaded, e.total);
+    };
+    xhr.onload = () => {
+      const resHeaders = new Headers();
+      for (const line of xhr
+        .getAllResponseHeaders()
+        .trim()
+        .split(/[\r\n]+/)) {
+        const i = line.indexOf(':');
+        if (i > 0) resHeaders.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+      }
+      const noBody = xhr.status === 204 || xhr.status === 205 || xhr.status === 304;
+      resolve(
+        new Response(noBody ? null : xhr.responseText, { status: xhr.status, headers: resHeaders }),
+      );
+    };
+    xhr.onerror = () => reject(new TypeError('network error'));
+    xhr.onabort = () => reject(new DOMException('업로드를 취소했어요.', 'AbortError'));
+    if (signal) {
+      if (signal.aborted) {
+        reject(new DOMException('업로드를 취소했어요.', 'AbortError'));
+        return;
+      }
+      signal.addEventListener('abort', () => xhr.abort(), { once: true });
+    }
+    xhr.send(body as XMLHttpRequestBodyInit | undefined);
+  });
 }
 
 /** 세션이 끝났다는 뜻의 401 코드. 그 밖의 401(예: 현재 비밀번호 틀림)은 세션을 지우지 않는다. */
@@ -141,14 +187,17 @@ export async function request<T>(
 
   let res: Response;
   try {
-    res = await fetch(buildUrl(path, options.query), {
-      method,
-      headers,
-      body,
-      // 세션 쿠키(refind_session)는 같은 출처 요청에 브라우저가 붙인다.
-      credentials: 'same-origin',
-      signal: options.signal,
-    });
+    const url = buildUrl(path, options.query);
+    res = options.onUploadProgress
+      ? await sendWithProgress(method, url, headers, body, options.signal, options.onUploadProgress)
+      : await fetch(url, {
+          method,
+          headers,
+          body,
+          // 세션 쿠키(refind_session)는 같은 출처 요청에 브라우저가 붙인다.
+          credentials: 'same-origin',
+          signal: options.signal,
+        });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
     throw new ApiError(0, 'NETWORK_ERROR', '서버에 연결하지 못했어요.', { retryable: true });

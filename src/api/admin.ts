@@ -1,3 +1,4 @@
+import { useCallback, useRef, useState } from 'react';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -261,18 +262,47 @@ function useInvalidateVideos() {
 }
 
 /** 녹화 영상 등록(전역 카메라). cameraId는 서버 camera_id */
+/** 업로드 진행: 보낸 바이트·전체 바이트. 다 보낸 뒤 서버 응답을 기다리는 동안은 sent === total */
+export interface UploadProgressView {
+  sent: number;
+  total: number;
+}
+
+/**
+ * 영상 올리기. 업로드 진행(`progress`)을 알려 주고 `cancel()`로 취소할 수 있다.
+ * 서버가 응답(202)하면 파일은 저장된 것이고 분석은 워커가 따로 하므로, 그 뒤에는 창을 닫아도 된다.
+ */
 export function useUploadVideo() {
   const invalidate = useInvalidateVideos();
-  return useMutation({
+  const [progress, setProgress] = useState<UploadProgressView | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const mutation = useMutation({
     mutationFn: (v: { cameraId: string; file: File; recordedAt: string }) => {
       const form = new FormData();
       form.append('file', v.file);
       form.append('camera_id', String(idServer(v.cameraId)));
       form.append('recorded_start_at', v.recordedAt);
-      return request<S['VideoAccepted']>('POST', '/videos', { formData: form });
+      const abort = new AbortController();
+      abortRef.current = abort;
+      setProgress({ sent: 0, total: v.file.size });
+      return request<S['VideoAccepted']>('POST', '/videos', {
+        formData: form,
+        signal: abort.signal,
+        onUploadProgress: (sent, total) => setProgress({ sent, total }),
+      });
     },
     onSuccess: invalidate,
+    onSettled: () => {
+      abortRef.current = null;
+    },
   });
+  const cancel = useCallback(() => abortRef.current?.abort(), []);
+  const resetMutation = mutation.reset;
+  const reset = useCallback(() => {
+    setProgress(null);
+    resetMutation();
+  }, [resetMutation]);
+  return { ...mutation, progress, cancel, reset };
 }
 
 /** 실패한 영상 분석 재처리(새 task_id) */
