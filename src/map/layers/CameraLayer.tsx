@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from 'react';
 import { CustomOverlayMap, Polygon } from 'react-kakao-maps-sdk';
 import { cameraLabel, type CameraView } from '@/api/view';
 import { sector } from '@/map/geo';
@@ -14,6 +15,8 @@ interface CameraLayerProps {
   showSectors?: boolean;
   /** 지나갔다면 찍혔어야 할 카메라(현재 위치 범위의 안 찍힌 카메라). 흰 바탕 점선 테두리(글자 없음) */
   absentCameraIds?: ReadonlySet<string>;
+  /** 마우스를 올리면 카메라 위에 띄울 내용(예: 실시간 영상). 없으면 띄우지 않음 */
+  hoverContent?: (camera: CameraView) => ReactNode | undefined;
 }
 
 /**
@@ -28,7 +31,9 @@ export function CameraLayer({
   onSelect,
   showSectors = true,
   absentCameraIds,
+  hoverContent,
 }: CameraLayerProps) {
+  const [hoverId, setHoverId] = useState<string | null>(null);
   return (
     <>
       {showSectors &&
@@ -54,6 +59,8 @@ export function CameraLayer({
         const selected = c.id === selectedCameraId;
         const square = c.source === 'case';
         const absent = absentCameraIds?.has(c.id) ?? false;
+        const popup = hoverContent?.(c);
+        const hovered = popup !== undefined && hoverId === c.id;
         const notes = [
           c.analyzed ? '' : '분석 전',
           c.hasStream ? '실시간 감시 카메라' : '',
@@ -63,14 +70,39 @@ export function CameraLayer({
           <CustomOverlayMap
             key={c.id}
             position={c.location}
-            zIndex={active ? 30 : c.hasStream ? 36 : 20}
+            zIndex={hovered ? 200 : active ? 30 : c.hasStream ? 36 : 20}
             clickable
           >
-            <span style={{ position: 'relative', display: 'inline-block' }}>
+            <span
+              style={{ position: 'relative', display: 'inline-block' }}
+              onMouseEnter={popup !== undefined ? () => setHoverId(c.id) : undefined}
+              onMouseLeave={popup !== undefined ? () => setHoverId(null) : undefined}
+            >
+              {hovered && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: 34,
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    width: 280,
+                    background: '#fff',
+                    borderRadius: 8,
+                    padding: 8,
+                    boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+                  }}
+                >
+                  {popup}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => onSelect?.(c)}
-                title={`${cameraLabel(c)}${notes.length ? ` (${notes.join(', ')})` : ''}`}
+                title={
+                  popup !== undefined
+                    ? undefined
+                    : `${cameraLabel(c)}${notes.length ? ` (${notes.join(', ')})` : ''}`
+                }
                 aria-label={cameraLabel(c)}
                 style={{
                   all: 'unset',

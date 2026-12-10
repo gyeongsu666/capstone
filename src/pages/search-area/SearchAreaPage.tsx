@@ -350,7 +350,24 @@ export function SearchAreaPage() {
             {layers.danger && <DangerZoneLayer zones={zones} />}
             {layers.route && <RouteLayer route={routeMap} />}
             {layers.camera && (
-              <CameraLayer cameras={cameras} showSectors={false} absentCameraIds={absentIds} />
+              <CameraLayer
+                cameras={cameras}
+                showSectors={false}
+                absentCameraIds={absentIds}
+                // 실시간 카메라(none 포함)는 마우스를 올리면 영상을 보여 준다(누르면 크게)
+                hoverContent={(cam) =>
+                  cam.liveVideo ? (
+                    <div
+                      role="button"
+                      title="눌러서 크게 보기"
+                      style={{ cursor: 'zoom-in' }}
+                      onClick={() => setBigLiveCameraId(cam.id)}
+                    >
+                      <LiveFeed camera={cam} live={cam.liveVideo} />
+                    </div>
+                  ) : undefined
+                }
+              />
             )}
             {alerts.map((a) => {
               const cam = findCamera(cameras, a.cameraId);
