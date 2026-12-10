@@ -43,7 +43,7 @@ import {
 } from '@/map';
 import { CaseManageMenu } from '@/pages/cases/manage/CaseManageMenu';
 import { findCamera, toRouteMap } from '@/pages/route-tracking/routeMap';
-import { areaLevelColor, statusColor } from '@/theme';
+import { statusColor } from '@/theme';
 import { requestNotificationPermission } from '@/utils/alertSignals';
 import { TIMELINE_STEP_MS, TIMELINE_STEPS, timelineSteps } from '@/utils/areaTimeline';
 import { useIsAdmin } from '@/stores/auth';
@@ -398,6 +398,53 @@ export function SearchAreaPage() {
         }
         panel={
           <>
+            <Card
+              size="small"
+              title="실시간 감시"
+              extra={watchStatus && <Badge status={watchStatus.badge} text={watchStatus.text} />}
+            >
+              {watch?.enabled ? (
+                <div className="num" style={{ fontSize: 13, marginBottom: 12 }}>
+                  카메라 {watch.watchingCount}/{watch.cameras.length}대 감시 중 ·{' '}
+                  {formatTime(watch.updatedAt)}부터
+                  {watch.cameras.some((c) => !CAMERA_OK.has(c.status)) && (
+                    <div style={{ fontSize: 12, color: statusColor.pending, marginTop: 4 }}>
+                      {watch.cameras
+                        .filter((c) => !CAMERA_OK.has(c.status))
+                        .map((c) => {
+                          const cam = findCamera(cameras, c.cameraId);
+                          return `${cam?.code ?? c.cameraId} ${c.reason ?? c.status}`;
+                        })
+                        .join(' · ')}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 4 }}>
+                    나타나면 이 화면 맨 위와 사이드바, 알림음, 브라우저 알림으로 알려요.
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: 13, marginBottom: 12, color: 'rgba(0,0,0,0.65)' }}>
+                  기준 대상의 특징으로 카메라를 실시간 감시해요. 담당자 전원에게 알림이 가요.
+                </div>
+              )}
+              {watch && <WatchThresholdControl caseId={caseId} watch={watch} readOnly={readOnly} />}
+              <Button
+                block
+                type={watch?.enabled ? 'default' : 'primary'}
+                danger={watch?.enabled}
+                disabled={readOnly || !watch}
+                loading={setWatch.isPending}
+                onClick={onToggleWatch}
+              >
+                {watch?.enabled ? '감시 중지' : '실시간 감시 시작'}
+              </Button>
+              {readOnly && (
+                <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 8 }}>
+                  종료된 사건이라 감시할 수 없어요.
+                </div>
+              )}
+            </Card>
+
             {alerts.map((a) => (
               <div
                 key={a.id}
@@ -465,100 +512,12 @@ export function SearchAreaPage() {
               />
             )}
 
-            {area && (
-              <Card size="small" title="우선 수색 구역" styles={{ body: { padding: 0 } }}>
-                <List
-                  size="small"
-                  dataSource={area.priorityZones}
-                  locale={{ emptyText: '우선 수색 구역이 없어요.' }}
-                  renderItem={(z) => (
-                    <List.Item>
-                      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                        <span
-                          className="num"
-                          style={{
-                            flex: 'none',
-                            display: 'grid',
-                            placeItems: 'center',
-                            width: 22,
-                            height: 22,
-                            borderRadius: 4,
-                            border: `2px solid ${areaLevelColor.HIGH}`,
-                            color: areaLevelColor.HIGH,
-                            fontWeight: 700,
-                            fontSize: 12,
-                          }}
-                        >
-                          {z.rank}
-                        </span>
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{z.name}</div>
-                          {z.reason && (
-                            <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
-                              {z.reason}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </List.Item>
-                  )}
-                />
-              </Card>
-            )}
-
             <LiveFeeds
               cameras={cameras}
               extra={
                 readOnly ? undefined : <DemoReappearButton caseId={caseId} cameras={cameras} />
               }
             />
-
-            <Card
-              size="small"
-              title="실시간 감시"
-              extra={watchStatus && <Badge status={watchStatus.badge} text={watchStatus.text} />}
-            >
-              {watch?.enabled ? (
-                <div className="num" style={{ fontSize: 13, marginBottom: 12 }}>
-                  카메라 {watch.watchingCount}/{watch.cameras.length}대 감시 중 ·{' '}
-                  {formatTime(watch.updatedAt)}부터
-                  {watch.cameras.some((c) => !CAMERA_OK.has(c.status)) && (
-                    <div style={{ fontSize: 12, color: statusColor.pending, marginTop: 4 }}>
-                      {watch.cameras
-                        .filter((c) => !CAMERA_OK.has(c.status))
-                        .map((c) => {
-                          const cam = findCamera(cameras, c.cameraId);
-                          return `${cam?.code ?? c.cameraId} ${c.reason ?? c.status}`;
-                        })
-                        .join(' · ')}
-                    </div>
-                  )}
-                  <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 4 }}>
-                    나타나면 이 화면 맨 위와 사이드바, 알림음, 브라우저 알림으로 알려요.
-                  </div>
-                </div>
-              ) : (
-                <div style={{ fontSize: 13, marginBottom: 12, color: 'rgba(0,0,0,0.65)' }}>
-                  기준 대상의 특징으로 카메라를 실시간 감시해요. 담당자 전원에게 알림이 가요.
-                </div>
-              )}
-              {watch && <WatchThresholdControl caseId={caseId} watch={watch} readOnly={readOnly} />}
-              <Button
-                block
-                type={watch?.enabled ? 'default' : 'primary'}
-                danger={watch?.enabled}
-                disabled={readOnly || !watch}
-                loading={setWatch.isPending}
-                onClick={onToggleWatch}
-              >
-                {watch?.enabled ? '감시 중지' : '실시간 감시 시작'}
-              </Button>
-              {readOnly && (
-                <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 8 }}>
-                  종료된 사건이라 감시할 수 없어요.
-                </div>
-              )}
-            </Card>
 
             {pastAlerts.length > 0 && (
               <Card size="small" title="지난 출현 알림" styles={{ body: { padding: 0 } }}>
