@@ -1,4 +1,5 @@
 """5단계 알고리즘 단위 테스트(DB 없음): A 도보 그래프, B·C·D 검색 판정, G 범위, H 알림 분류, 경로 제공자."""
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -92,6 +93,33 @@ def test_route_consistency_lowers_rank_only():
     out = run([row(1, 3, 150, 0.72, entry=4), row(2, 3, 150, 0.70, entry=2)], exit_node_id=2)
     assert [s.row.tracklet_id for s in out] == [2, 1]  # 같은 시각이면 0.72지만 방향이 어긋난 후보가 뒤로
     assert out[1].route_consistent is False and "방향이 경로와 다름" in out[1].summary
+
+
+def test_direction_by_first_step_when_neighbors_are_off_path():
+    """길 지도: 이웃 카메라(5)는 길가에 붙어 있어 1→3 경로 위에 없다. 나간 쪽은 첫 걸음으로 본다."""
+    from app.area_algo import penalized_distances
+    from app.walkgraph import first_step_fn
+
+    g = Graph()
+    #   5            6
+    #   |            |
+    #   1 ── -1 ── -2 ── 3      (-1, -2: 길 노드. 4는 1의 반대쪽)
+    #   |
+    #   4
+    g.nodes = {1: (126.0, 34.0), -1: (126.001, 34.0), -2: (126.002, 34.0), 3: (126.003, 34.0),
+               5: (126.001, 34.0005), 6: (126.002, 34.0005), 4: (125.999, 34.0)}
+    g.kinds = {1: "camera", -1: "road", -2: "road", 3: "camera", 5: "camera", 6: "camera", 4: "camera"}
+    for i, (a, b) in enumerate([(1, -1), (-1, -2), (-2, 3), (-1, 5), (-2, 6), (1, 4)], 100):
+        g.add_edge(EdgeInfo(i, a, b, 90.0, 90.0, 60.0, None))
+    dist, prev = dijkstra(g, 1)
+    step = first_step_fn(g, {1: prev})
+    path = path_nodes(prev, 3)
+    fwd = Anchor(node_id=1, time=T0, direction="forward", exit_node_id=5)
+    assert route_consistency(fwd, path, row(1, 3, 0, 0.7), step) is True  # 5 쪽(길 -1)으로 나가 3에 닿음
+    assert route_consistency(replace(fwd, exit_node_id=4), path, row(1, 3, 0, 0.7), step) is False
+    assert route_consistency(fwd, path, row(1, 3, 0, 0.7, entry=6), step) is True  # 3에 6 쪽(-2)에서 들어옴
+    p = penalized_distances(dist, prev, 1, exit_node=5)
+    assert p[3] == dist[3] and p[4] > dist[4]  # 나간 쪽(5)이 아닌 4 쪽만 늘어난다
 
 
 def test_candidates_follow_route_order_not_similarity():

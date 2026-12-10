@@ -11,6 +11,7 @@
 길 지도 노드·가상 노드의 id는 음수(카메라·보조지점 id와 겹치지 않게), kinds는 'road'.
 """
 import heapq
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from sqlalchemy import or_, select
@@ -248,6 +249,21 @@ def path_nodes(prev: dict[int, int | None], target: int) -> list[int] | None:
         out.append(cur)
         cur = prev[cur]
     return out[::-1]
+
+
+def first_step_fn(g: Graph, known: dict[int, dict[int, int | None]] | None = None) -> Callable[[int, int], int | None]:
+    """step(a, b): a에서 b로 가는 최단 경로의 첫 걸음(어느 쪽으로 나가는지). 출발점마다 한 번만 계산한다."""
+    trees = dict(known or {})
+
+    def step(a: int, b: int) -> int | None:
+        if a not in g.nodes or b not in g.nodes:
+            return None
+        if a not in trees:
+            trees[a] = dijkstra(g, a)[1]
+        p = path_nodes(trees[a], b)
+        return p[1] if p and len(p) >= 2 else None
+
+    return step
 
 
 def oriented_coords(g: Graph, e: EdgeInfo, start: int) -> list[tuple[float, float]]:

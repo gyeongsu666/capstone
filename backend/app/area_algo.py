@@ -42,10 +42,13 @@ def penalized_distances(
 ) -> dict[int, float]:
     """이탈 방향이 아닌 쪽, 나타나지 않은 카메라를 지나야 닿는 노드는 거리를 늘린다."""
     out = {}
+    # 나간 쪽: 이탈 노드로 가는 경로의 첫 걸음(길 지도에서는 이탈 노드가 바로 옆 노드가 아닐 수 있다)
+    exit_path = path_nodes(prev, exit_node) if exit_node is not None else None
+    exit_step = exit_path[1] if exit_path and len(exit_path) >= 2 else None
     for node, d in dist.items():
         path = path_nodes(prev, node) or [node]
         factor = 1.0
-        if exit_node is not None and len(path) >= 2 and path[1] != exit_node:
+        if exit_step is not None and len(path) >= 2 and path[1] != exit_step:
             factor *= DIRECTION_PENALTY
         if any(c in silent_cameras for c in path[1:-1]) or (node in silent_cameras and node != source):
             factor *= ABSENCE_PENALTY

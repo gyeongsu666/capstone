@@ -14,6 +14,7 @@ D 경로 일관성: 기준 장면의 이탈 노드·후보의 진입 노드(앞�
 모든 시간대(all, 첫 검색): 기준(직접 고른 장면, 사진이면 최초 목격) 뒤 장면은 앞으로, 앞 장면은 뒤로 같은 방식으로 따지고,
   전체를 장면 시작 시각 순으로 둔다. 직접 고른 장면 자신도 후보에 남기고 표시한다(is_query_scene).
 """
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -70,10 +71,30 @@ def minutes(seconds: float) -> str:
     return (text[:-2] if text.endswith(".0") else text) + "분"
 
 
-def route_consistency(anchor: Anchor, path: list[int] | None, row: CandidateRow) -> bool | None:
-    """최단 경로(기준 노드 → 후보 카메라) 위에 진입·이탈 노드가 있는지. 판단할 정보가 없으면 None."""
+def route_consistency(anchor: Anchor, path: list[int] | None, row: CandidateRow,
+                      step: Callable[[int, int], int | None] | None = None) -> bool | None:
+    """최단 경로(기준 노드 → 후보 카메라)와 진입·이탈 방향이 맞는지. 판단할 정보가 없으면 None.
+
+    step(a, b)가 있으면 방향으로 본다: a에서 b로 가는 최단 경로의 첫 걸음이 경로의 첫 걸음과 같은지.
+    길 지도에서는 이웃 카메라가 경로 위에 놓이지 않을 수 있어(길가에 붙은 카메라) 노드가 경로에 있는지로는 못 본다."""
     if not path or len(path) < 2:
         return None
+    if step is not None:
+        a, c = path[0], path[-1]
+        pairs = []  # (출발, 진입·이탈 노드, 경로의 그쪽 첫 걸음)
+        if anchor.direction == "forward":
+            if anchor.exit_node_id is not None:
+                pairs.append((a, anchor.exit_node_id, path[1]))  # 기준 장면에서 나간 쪽 = 후보로 가는 쪽
+            if row.entry_node_id is not None:
+                pairs.append((c, row.entry_node_id, path[-2]))  # 후보가 들어온 쪽 = 기준에서 오는 쪽
+        else:
+            if row.exit_node_id is not None:
+                pairs.append((c, row.exit_node_id, path[-2]))  # 후보가 나간 쪽 = 기준으로 가는 쪽
+            if anchor.entry_node_id is not None:
+                pairs.append((a, anchor.entry_node_id, path[1]))
+        got = [(step(src, node), want) for src, node, want in pairs]
+        checks = [s == want for s, want in got if s is not None]
+        return all(checks) if checks else None
     on_path = set(path[:-1]) if anchor.direction == "forward" else set(path[1:])
     checks = []
     if anchor.direction == "forward":
@@ -100,8 +121,9 @@ def evaluate(
     max_speed_mps: float,
     threshold: float,
     out_of_filter_threshold: float | None,
+    step: Callable[[int, int], int | None] | None = None,
 ) -> list[Scored]:
-    """후보를 판정·필터링하고 동선 순서로 정렬한다."""
+    """후보를 판정·필터링하고 동선 순서로 정렬한다. step은 route_consistency 참고."""
     out: list[Scored] = []
     whole = anchor.direction == "all"
     for row in rows:
@@ -139,7 +161,7 @@ def evaluate(
             limit = None if out_of_filter_threshold is None else max(threshold, out_of_filter_threshold)
             if limit is None or row.similarity < limit:
                 continue
-        consistent = route_consistency(side, paths.get(row.camera_id), row)
+        consistent = route_consistency(side, paths.get(row.camera_id), row, step)
 
         codes = ["APPEARANCE_MATCH"]
         before = side.direction == "backward"

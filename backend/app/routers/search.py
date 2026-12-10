@@ -49,7 +49,7 @@ from app.tracking_common import (
     scene_thumbnail_url,
 )
 from app.video_view import clip_window, media_out, tracklet_out, tracklet_select, trajectory_out
-from app.walkgraph import dijkstra, load_graph, path_line, path_nodes, raw_distance
+from app.walkgraph import dijkstra, first_step_fn, load_graph, path_line, path_nodes, raw_distance
 
 router = APIRouter()
 SEARCH_ROW_LIMIT = 2000
@@ -142,7 +142,8 @@ def create_search(case_id: int, body: S.SearchRequest, request: Request, auth: A
     rows = _candidate_rows(db, case, anchor, filters)
     paths = {c: path_nodes(prev, c) for c in {r.camera_id for r in rows}}
     scored = evaluate(rows, anchor, dist, paths, max_speed_mps=max_speed, threshold=case.similarity_threshold,
-                      out_of_filter_threshold=settings.out_of_filter_threshold)[: data.get("max_candidates", 100)]
+                      out_of_filter_threshold=settings.out_of_filter_threshold,
+                      step=first_step_fn(graph, {anchor.node_id: prev}))[: data.get("max_candidates", 100)]
 
     now = utcnow()
     run = SearchRun(case_id=case.id, status="done", direction=direction,
