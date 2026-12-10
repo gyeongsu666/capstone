@@ -426,9 +426,12 @@ export function SearchAreaPage() {
               )}
             </Card>
 
-            {area?.warnings.map((w) => (
-              <Alert key={w.code} type="info" showIcon message={w.message} />
-            ))}
+            {/* 안 찍힌 카메라 안내는 지도에 '미포함'으로 보이니 글로는 띄우지 않음 */}
+            {area?.warnings
+              .filter((w) => w.code !== 'ABSENCE_APPLIED')
+              .map((w) => (
+                <Alert key={w.code} type="info" showIcon message={w.message} />
+              ))}
 
             {area && area.dangerOverlaps.length > 0 && (
               <Alert
@@ -582,7 +585,9 @@ export function SearchAreaPage() {
           <Modal
             open={!!cam?.liveVideo}
             title={cam ? `${cam.code} 실시간` : undefined}
-            width={960}
+            // 화면 높이에 맞춰 영상(16:9)이 다 들어오게: 창이 넘쳐 스크롤이 생기지 않도록
+            width="min(960px, calc((100vh - 190px) * 16 / 9 + 48px))"
+            centered
             footer={null}
             destroyOnHidden
             onCancel={() => setBigLiveCameraId(null)}
