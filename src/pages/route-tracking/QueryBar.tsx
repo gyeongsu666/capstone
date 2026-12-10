@@ -11,7 +11,7 @@ import {
 import { isApiError } from '@/api/client';
 import { useRunSearch, useUpdateThreshold } from '@/api/tracking';
 import type { QueryView, TaskView } from '@/api/view';
-import { formatDateTime, formatSimilarity } from '@/utils/format';
+import { formatSimilarity } from '@/utils/format';
 
 const chipStyle = {
   display: 'inline-flex',
@@ -220,16 +220,6 @@ export function QueryBar({
           {embedTask && <Spin size="small" />}
         </span>
       </Popover>
-
-      <Tooltip title="실종 시각부터 지금까지의 영상에서 찾아요">
-        <span style={{ ...chipStyle, cursor: 'default' }}>
-          <ClockCircleOutlined />
-          <span className="num">
-            {formatDateTime(query.timeFrom)} ~{' '}
-            {query.timeTo ? formatDateTime(query.timeTo) : '현재'}
-          </span>
-        </span>
-      </Tooltip>
 
       <Popover
         content={thresholdEditor}

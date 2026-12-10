@@ -23,6 +23,9 @@ const GROUP_LABEL: Record<PickableVideoView['group'], string> = {
 const PREFETCH_BEFORE = 2;
 const PREFETCH_AFTER = 10;
 const MAX_TRACK_FETCH = 30;
+/** 영상 말고 창이 차지하는 높이(제목·안내·영상 고르기·설명·버튼·여백). 영상은 화면 높이에서 이만큼 뺀 만큼만 커진다 */
+const CHROME_PX = 330;
+const MAX_VIDEO_H = `calc(100vh - ${CHROME_PX}px)`;
 
 const fmtSec = (sec: number) => {
   const s = Math.max(0, Math.floor(sec));
@@ -233,7 +236,9 @@ export function PersonPickerModal({
     <Modal
       open={open}
       onCancel={onClose}
-      width={1040}
+      // 화면 높이에 맞춰 영상이 다 들어오게(창이 넘쳐 스크롤이 생기지 않도록)
+      width={`min(1040px, calc(${MAX_VIDEO_H} * ${ratio.toFixed(4)} + 300px))`}
+      centered
       destroyOnHidden
       title="영상에서 인물 고르기"
       footer={
@@ -300,7 +305,9 @@ export function PersonPickerModal({
           <div
             style={{
               position: 'relative',
-              width: '100%',
+              // 박스 좌표가 영상과 맞도록 상자 비율은 영상 그대로, 높이만 화면에 맞춰 줄인다
+              width: `min(100%, calc(${MAX_VIDEO_H} * ${ratio.toFixed(4)}))`,
+              margin: '0 auto',
               aspectRatio: String(ratio),
               background: '#111827',
               borderRadius: 6,
@@ -320,7 +327,7 @@ export function PersonPickerModal({
           style={{
             width: 240,
             flex: 'none',
-            height: 420,
+            height: `min(420px, ${MAX_VIDEO_H})`,
             overflowY: 'auto',
             border: '1px solid #f0f0f0',
             borderRadius: 6,
