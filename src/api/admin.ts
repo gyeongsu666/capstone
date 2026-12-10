@@ -149,8 +149,8 @@ export function useRescheduleLiveVideo() {
  * 목록에 없는 실시간 카메라(9·10·11_none)는 실시간 감시를 켤 때 시작해 "안 찍힘"을 보여 준다.
  */
 export const DEMO_REAPPEAR = [
-  { cameraName: '7', appearAtS: 70, afterPressS: 20 },
-  { cameraName: '6', appearAtS: 47, afterPressS: 50 },
+  { cameraName: '7', appearAtS: 70, afterPressS: 15 },
+  { cameraName: '6', appearAtS: 47, afterPressS: 40 },
 ] as const;
 
 /** 재등장 시작을 누르면 사건 유사도 기준을 이 값까지 낮춘다(실시간 영상은 녹화보다 점수가 낮게 나와서) */
