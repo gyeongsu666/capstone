@@ -120,6 +120,30 @@ export function useSetWatch(caseId: string) {
   });
 }
 
+/**
+ * 실시간 출현 알림 유사도 기준만 바꾼다(켜짐·꺼짐은 그대로). null이면 사건 유사도 기준을 따른다.
+ * 동선 추적 후보 기준(사건 유사도 기준)은 바뀌지 않는다
+ */
+export function useSetWatchThreshold(caseId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (threshold: number | null) => {
+      const c = await qc.fetchQuery({
+        queryKey: queryKeys.cases.detail(caseId),
+        queryFn: () => getCase(caseId),
+        staleTime: 0,
+      });
+      return putWatch(caseId, {
+        enabled: c.watch_enabled,
+        expected_case_version: c.version,
+        similarity_threshold: threshold,
+      });
+    },
+    onSuccess: (w) => qc.setQueryData(queryKeys.search.watch(caseId), w),
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.cases.detail(caseId) }),
+  });
+}
+
 /** 확인을 기다리는 출현 알림(pending, 최신순). 2.5초마다 첫 페이지를 다시 받는다 */
 export function useAlerts(caseId: string) {
   return useQuery({

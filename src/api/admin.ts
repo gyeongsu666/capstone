@@ -422,12 +422,22 @@ export function useAlignDemoTimes() {
   const qc = useQueryClient();
   const invalidate = useInvalidateVideos();
   return useMutation({
-    mutationFn: async (endOffsetSeconds: number = 60) =>
-      fromServerDemoAlign(
+    mutationFn: async (endOffsetSeconds: number = 60) => {
+      const r = fromServerDemoAlign(
         await request<S['DemoTimeAlignment']>('POST', '/admin/demo/time-alignment', {
           body: { end_offset_s: endOffsetSeconds } satisfies S['DemoTimeAlignmentRequest'],
         }),
-      ),
+      );
+      // 옮긴 뒤 카메라별 녹화 시작 시각(결과 안내용)
+      const page = await request<S['VideoPage']>('GET', '/videos', {
+        query: { scope: 'global', limit: 100 },
+      });
+      const moved = page.items
+        .map(fromServerVideo)
+        .map((v) => ({ camera: v.cameraCode, startsAt: v.recordedAt }))
+        .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+      return { ...r, moved };
+    },
     onSuccess: () => {
       invalidate();
       qc.invalidateQueries({ queryKey: ['tracking'] });

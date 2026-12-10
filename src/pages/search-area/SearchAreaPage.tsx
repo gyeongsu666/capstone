@@ -28,6 +28,7 @@ import { VideoPlayerModal } from '@/components/VideoPlayer';
 import { AreaTimeline } from '@/pages/search-area/AreaTimeline';
 import { DemoReappearButton } from '@/pages/search-area/DemoReappearButton';
 import { LiveFeed, LiveFeeds } from '@/pages/search-area/LiveFeeds';
+import { WatchThresholdControl } from '@/pages/search-area/WatchThresholdControl';
 import {
   CameraLayer,
   DangerZoneLayer,
@@ -341,6 +342,7 @@ export function SearchAreaPage() {
             {layers.area && area && (
               <SearchAreaLayer
                 levels={area.levels}
+                fades={area.levelFades}
                 priorityZones={area.priorityZones}
                 dataEdges={area.dataEdges}
               />
@@ -520,6 +522,7 @@ export function SearchAreaPage() {
                   기준 대상의 특징으로 카메라를 실시간 감시해요. 담당자 전원에게 알림이 가요.
                 </div>
               )}
+              {watch && <WatchThresholdControl caseId={caseId} watch={watch} readOnly={readOnly} />}
               <Button
                 block
                 type={watch?.enabled ? 'default' : 'primary'}

@@ -5,6 +5,7 @@ import type {
   AreaDataEdgeView,
   AreaLevelPolygons,
   AreaLevelView,
+  PolygonView,
   PriorityZoneView,
 } from '@/api/view';
 import { areaLevelColor } from '@/theme';
@@ -20,6 +21,8 @@ const ORDER: AreaLevelView[] = ['low', 'mid', 'high'];
 
 interface SearchAreaLayerProps {
   levels: AreaLevelPolygons[];
+  /** 단계 경계를 옅어지게 잇는 띠(서버 level_fades) */
+  fades?: { level: AreaLevelView; fade: number; polygons: PolygonView[] }[];
   priorityZones?: PriorityZoneView[];
   /** 길 지도가 끝나 범위가 끊긴 곳 */
   dataEdges?: AreaDataEdgeView[];
@@ -30,6 +33,7 @@ const LEVEL_TEXT: Record<AreaLevelView, string> = { high: '높음', mid: '중간
 /** 현재 위치 범위: 길을 따라 퍼진 채운 영역, 3단계 보라 진하기(동심원 아님) + 우선 수색 구역 번호 */
 export function SearchAreaLayer({
   levels,
+  fades = [],
   priorityZones = [],
   dataEdges = [],
 }: SearchAreaLayerProps) {
@@ -52,6 +56,20 @@ export function SearchAreaLayer({
           ))}
         </Fragment>
       ))}
+      {/* 경계 띠: 안쪽 단계 색을 바깥쪽으로 갈수록 옅게 겹쳐, 단계가 바뀌는 곳이 끊기지 않고 이어지게 */}
+      {fades.map((f, fi) =>
+        f.polygons.map((poly, i) => (
+          <Polygon
+            key={`fade-${fi}-${i}`}
+            path={poly}
+            strokeWeight={0}
+            strokeOpacity={0}
+            fillColor={LEVEL_COLOR[f.level]}
+            fillOpacity={LEVEL_OPACITY[f.level] * f.fade}
+            zIndex={1 + ORDER.indexOf(f.level)}
+          />
+        )),
+      )}
       {dataEdges.map((e) => (
         <CustomOverlayMap
           key={`${e.location.lat},${e.location.lng}`}

@@ -1944,6 +1944,13 @@ export interface components {
             geometry: components["schemas"]["AreaGeometry"] | null;
             max_travel_time_s: number;
         };
+        /** @description 단계 경계를 옅어지게 그리기 위한 띠 조각(그리기 전용). level 단계 바깥에 붙고, step이 클수록 바깥이라 더 옅게 칠한다. */
+        AreaLevelFade: {
+            level: number;
+            step: number;
+            steps: number;
+            geometry: components["schemas"]["AreaGeometry"];
+        };
         HazardOverlap: {
             zone_id: number;
             name: string;
@@ -1988,6 +1995,8 @@ export interface components {
             data_edges: components["schemas"]["AreaDataEdge"][];
             /** @description 안 찍힌 카메라. 세 단계 모두 이 카메라 지점을 지나는 길을 막아 그 너머를 범위에서 뺀다(카메라를 지나지 않는 샛길은 남김). 있으면 warnings에 ABSENCE_APPLIED도 붙는다. */
             absent_cameras: components["schemas"]["AreaAbsentCamera"][];
+            /** @description 높음→중간, 중간→낮음 경계를 자연스럽게 옅어지게 그리기 위한 띠 조각(그리기 전용). 없으면 빈 배열. */
+            level_fades?: components["schemas"]["AreaLevelFade"][];
         };
         /** @description 캐시 만료·조회 실패는 unknown. watch_enabled와 실제 프레임 수신을 구분. 시연용 실시간 영상은 시작 전 waiting(LIVE_NOT_STARTED), 끝난 뒤 ended(LIVE_ENDED). 둘은 장애가 아니라 전체 상태 watching에 포함된다. */
         WatchCameraStatus: {
@@ -2012,10 +2021,16 @@ export interface components {
              * @description 시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422.
              */
             updated_at: string;
+            /** @description 지금 실시간 감시에 쓰는 유사도 기준(따로 정하지 않았으면 사건 유사도 기준) */
+            similarity_threshold: number;
+            /** @description 실시간 기준을 사건 유사도 기준과 따로 정했는지 */
+            similarity_threshold_custom: boolean;
         };
         WatchPut: {
             enabled: boolean;
             expected_case_version: number;
+            /** @description 실시간 출현 알림 유사도 기준(이 사건의 실시간 감시만). 생략하면 그대로. null이면 사건 유사도 기준(동선 추적 후보 기준)을 따름. enabled가 지금 값과 같아도 이 값만 바꿀 수 있음. 출현 알림 높음 기준보다 낮아야 함(THRESHOLD_INVALID) */
+            similarity_threshold?: number | null;
         };
         /** @description detected_at은 현재 제안상 서버 프레임 수신 시각. 거절은 그 알림만 제외. 팝업 닫기는 pending 유지. 보류 판단은 API에 제출하지 않고 pending 유지. */
         Alert: {

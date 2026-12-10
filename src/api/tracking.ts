@@ -330,24 +330,6 @@ export function useUpdateThreshold(caseId: string) {
   });
 }
 
-/** 시연용: 유사도 기준을 to까지 조용히 낮춘다(이미 그 이하면 그대로, 다시 검색하지 않음) */
-export function useLowerThreshold(caseId: string) {
-  const freshCase = useFreshCase(caseId);
-  const invalidate = useInvalidateTracking(caseId);
-  return useMutation({
-    mutationFn: async (to: number) => {
-      const c = await freshCase();
-      const cur = c.search_conditions.similarity_threshold;
-      if (cur != null && cur <= to) return;
-      await patchConditions(caseId, {
-        similarity_threshold: to,
-        expected_version: c.search_conditions.version,
-      });
-    },
-    onSettled: invalidate,
-  });
-}
-
 /** 기준 사진 올리기(한 장. 새로 올리면 바뀐다). 특징 추출이 끝나면 자동 검색 */
 export function useUploadQueryPhoto(caseId: string) {
   const setEmbedTask = useTrackingStore((s) => s.setEmbedTask);

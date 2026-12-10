@@ -383,6 +383,8 @@ export interface SearchAreaView {
   elapsedMinutes: number;
   walkingSpeedMps: number;
   levels: AreaLevelPolygons[];
+  /** 단계 경계를 옅어지게 그리는 띠(그리기 전용). level 단계 색을 fade(0~1, 1이 가장 진함)만큼 칠한다 */
+  levelFades: { level: AreaLevelView; fade: number; polygons: PolygonView[] }[];
   dangerOverlaps: {
     zoneId: string;
     name: string;
@@ -416,6 +418,10 @@ export interface WatchView {
   /** 정상 감시 중인 카메라 수 */
   watchingCount: number;
   updatedAt: string;
+  /** 실시간 출현 알림 유사도 기준(지금 쓰는 값) */
+  threshold: number;
+  /** 사건 유사도 기준과 따로 정했는지 */
+  thresholdCustom: boolean;
 }
 
 // ---------- 관리자 ----------

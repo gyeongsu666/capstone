@@ -547,6 +547,11 @@ export function fromServerSearchArea(a: S['SearchArea']): SearchAreaView {
       polygons: areaView(l.geometry),
       maxMinutes: Math.round(l.max_travel_time_s / 60),
     })),
+    levelFades: (a.level_fades ?? []).map((f) => ({
+      level: AREA_LEVEL[f.level] ?? 'low',
+      fade: 1 - (f.step - 0.5) / f.steps,
+      polygons: areaView(f.geometry),
+    })),
     dangerOverlaps: a.hazard_overlaps.map((o) => ({
       zoneId: idView(o.zone_id),
       name: o.name,
@@ -585,6 +590,8 @@ export const fromServerWatch = (w: S['WatchState']): WatchView => ({
   })),
   watchingCount: w.cameras.filter((c) => c.status === 'watching').length,
   updatedAt: w.updated_at,
+  threshold: w.similarity_threshold,
+  thresholdCustom: w.similarity_threshold_custom,
 });
 
 const ALERT_STATUS = { pending: 'new', confirmed: 'confirmed', rejected: 'dismissed' } as const;
