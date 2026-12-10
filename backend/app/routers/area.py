@@ -142,7 +142,7 @@ def get_search_area(case_id: int, as_of: str | None = Query(None), auth: AuthCon
         "case_id": case.id, "case_version": case.version, "calculated_at": utcnow(), "as_of": now,
         "basis_decision_id": str(basis.id) if basis else None, "basis_location": location, "basis_observed_at": basis_time,
         "walking_speed_mps": speed, "levels": result.levels, "hazard_overlaps": result.hazard_overlaps,
-        "priority_areas": result.priority_areas, "data_edges": result.data_edges,
+        "priority_areas": result.priority_areas, "data_edges": result.data_edges, "level_fades": result.level_fades,
         "absent_cameras": [{"camera_id": c, "name": names[c]} for c in sorted(silent, key=lambda c: (names[c], c))],
         "warnings": warnings,
     })

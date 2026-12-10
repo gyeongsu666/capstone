@@ -350,6 +350,8 @@ class Case(Base):
     conditions_version: Mapped[int] = version_col()
     conditions_updated_at: Mapped[datetime] = ts(default=True)
     watch_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # 실시간 감시 유사도 기준. NULL이면 similarity_threshold를 따른다
+    watch_similarity_threshold: Mapped[float | None] = mapped_column(Float(24))
     retain_until: Mapped[datetime | None] = ts(nullable=True)
     version: Mapped[int] = version_col()
     created_at: Mapped[datetime] = ts(default=True)
@@ -373,6 +375,8 @@ class Case(Base):
         ),
         CheckConstraint("query_embedding IS NULL OR vector_norm(query_embedding) > 0", name="cases_query_norm_check"),
         CheckConstraint("similarity_threshold BETWEEN 0 AND 1", name="cases_threshold_check"),
+        CheckConstraint("watch_similarity_threshold IS NULL OR watch_similarity_threshold BETWEEN 0 AND 1",
+                        name="cases_watch_threshold_check"),
         Index("cases_owner_idx", "owner_id"),
     )
 

@@ -128,6 +128,15 @@ def test_area_follows_roads_and_levels_are_nested():
     assert (maxx - minx) * 92_000 > 150 and (maxy - miny) * 110_000 < 40
     assert res.hazard_overlaps[0]["zone_id"] == 7 and res.hazard_overlaps[0]["level"] == 2  # 길 따라 137~164m: 2단계(160m)부터 닿음
     assert res.priority_areas[0]["rank"] == 1 and res.priority_areas[1]["hazard_zone_ids"] == [7]
+    # 경계 띠: 높음 바깥·중간 바깥에 붙고, 서로 겹치지 않으며 바깥 단계 안에 들어간다
+    fades = res.level_fades
+    assert {f["level"] for f in fades} == {1, 2} and all(f["steps"] == 12 for f in fades)
+    for f in fades:
+        ring = shape(f["geometry"])
+        assert not ring.buffer(-1e-6).intersects(shapes[f["level"] - 1])  # 안쪽 단계와 겹치지 않음
+        assert shapes[f["level"]].buffer(1e-6).contains(ring)
+    lv1 = [shape(f["geometry"]) for f in fades if f["level"] == 1]
+    assert all(not a.buffer(-1e-6).intersects(b) for i, a in enumerate(lv1) for b in lv1[i + 1:])
 
 
 def test_penalties_for_exit_direction_and_absence():

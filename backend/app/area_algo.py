@@ -127,6 +127,71 @@ class AreaResult:
     hazard_overlaps: list[dict] = field(default_factory=list)
     priority_areas: list[dict] = field(default_factory=list)
     data_edges: list[dict] = field(default_factory=list)
+    level_fades: list[dict] = field(default_factory=list)
+
+
+# 단계 경계를 자연스럽게 옅어지게 그리기 위한 조각: 안쪽 단계 끝에서 바깥 단계 쪽으로
+# 두 단계 사이 거리의 FADE_SHARE만큼을 FADE_STEPS개로 나눈 띠(길을 따라 이어진 고리 모양)
+FADE_SHARE = 0.7
+FADE_STEPS = 12
+
+
+def band_lines(g: Graph, dist: dict[int, float], lo: float, hi: float, fwd: Callable) -> list:
+    """거리 lo 이상 hi 미만으로 닿는 경로선 조각만(평면 좌표). reachable_lines(hi)에서 reachable_lines(lo)를 뺀 부분."""
+    from app.walkgraph import oriented_coords
+
+    pieces = []
+    for e in g.edges:
+        du, dv = dist.get(e.a, math.inf), dist.get(e.b, math.inf)
+        if min(du, dv) >= hi or e.effective_m <= 0:
+            continue
+        L = e.effective_m
+        # 각 끝에서 닿는 구간(정규화): [lo-d, hi-d] / L. 반대쪽에서 이미 lo 안으로 닿은 곳은 뺀다
+        inner_u = max(0.0, min(1.0, (lo - du) / L)) if du < lo else 0.0
+        inner_v = max(0.0, min(1.0, (lo - dv) / L)) if dv < lo else 0.0
+        spans = []
+        if du < hi:
+            spans.append((inner_u, min(1.0, (hi - du) / L)))
+        if dv < hi:
+            spans.append((max(0.0, 1.0 - (hi - dv) / L), 1.0 - inner_v))
+        line = None
+        for a0, a1 in spans:
+            a0, a1 = max(a0, inner_u), min(a1, 1.0 - inner_v)
+            if a1 - a0 <= 1e-6:
+                continue
+            line = line or transform(fwd, LineString(oriented_coords(g, e, e.a)))
+            pieces.append(substring(line, a0, a1, normalized=True))
+    return pieces
+
+
+def level_fade_slices(g: Graph, level_dist: list[dict[int, float]], level_shapes: list, ratios: list[float],
+                      reach_m: float, extra_m: float, buffer_m: float, fwd: Callable, inv: Callable) -> list[dict]:
+    """단계 k 바깥에 붙는 띠 조각들. 화면은 조각마다 단계 k 색을 점점 옅게 칠한다(그리기 전용, 판단에 쓰지 않음).
+    조각마다 새로 닿는 짧은 선만 버퍼로 만들어 빠르게 계산한다."""
+    out = []
+    for k in range(1, len(ratios)):
+        inner, outer = ratios[k - 1], ratios[k]
+        lo = max(0.0, reach_m * inner - extra_m)
+        covered = level_shapes[k - 1]
+        prev = None
+        for j in range(1, FADE_STEPS + 1):
+            hi = max(0.0, reach_m * (inner + (outer - inner) * FADE_SHARE * j / FADE_STEPS) - extra_m)
+            if hi <= lo:
+                continue
+            pieces = band_lines(g, level_dist[k], lo, hi, fwd)
+            lo = hi
+            if not pieces:
+                continue
+            geom = unary_union([p.buffer(buffer_m, quad_segs=4) for p in pieces])
+            # 버퍼가 앞 조각들에 겹칠 수 있어 지금까지 칠한 띠 전체를 뺀다(겹치면 색이 진해짐)
+            ring = geom.difference(covered) if prev is None else geom.difference(prev).difference(covered)
+            prev = geom if prev is None else unary_union([prev, geom])
+            if ring.is_empty or ring.area < 1:
+                continue
+            gj = to_geojson(ring, inv)
+            if gj:
+                out.append({"level": k, "step": j, "steps": FADE_STEPS, "geometry": gj})
+    return out
 
 
 def compute_area(
@@ -148,6 +213,8 @@ def compute_area(
         level_shapes.append(geom)
         result.levels.append({"level": k, "label": LEVEL_LABELS[k], "geometry": to_geojson(geom, inv),
                               "max_travel_time_s": round(elapsed_s * ratio, 1)})
+
+    result.level_fades = level_fade_slices(g, level_dist, level_shapes, ratios, reach_m, extra_m, buffer_m, fwd, inv)
 
     # 길 정보가 끝나는 곳: 처음 닿는 단계와, 가장 넓은 단계 기준 남은 거리
     budgets = [max(0.0, reach_m * ratio - extra_m) for ratio in ratios]

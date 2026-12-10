@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ReFind API",
-    "version": "1.8.2",
+    "version": "1.9.0",
     "description": "LEFT(구 ReFind) API 계약 1.8.1. 1.2.0은 영상 삭제(R9), 1.3.0은 영상 정보 수정(R10)을 더했고, 1.3.1은 후보 순서를 동선 순서로 바꿨고, 1.4.0은 시연 시각 맞추기(시연 도구)를, 1.5.0은 시연용 실시간 영상(카메라 영상 업로드 + 시작 시각)을, 1.6.0은 모든 시간대 검색(direction=all)과 기준 장면 표시를, 1.7.0은 범위의 '길 정보 끝' 지점을, 1.8.0은 안 찍힌 카메라로 범위 좁히기를, 1.8.1은 카메라 시계 오차 여유(60초)를 더했다. 1.0.0-draft에 프론트 요청서 확정안 R1~R7(docs/api/frontend-api-requests.md)과 프론트 구현 기준 조회 권한(R8)을 반영하고 실시간 전달을 REST 폴링으로 확정했다. 각 JSON 응답의 responses.content.schema가 정식 응답 모델이며 x-response-model은 FastAPI 구현 참고용 확장이다."
   },
   "servers": [
@@ -29664,6 +29664,13 @@
               "$ref": "#/components/schemas/AreaAbsentCamera"
             },
             "description": "안 찍힌 카메라. 세 단계 모두 이 카메라 지점을 지나는 길을 막아 그 너머를 범위에서 뺀다(카메라를 지나지 않는 샛길은 남김). 있으면 warnings에 ABSENCE_APPLIED도 붙는다."
+          },
+          "level_fades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AreaLevelFade"
+            },
+            "description": "높음→중간, 중간→낮음 경계를 자연스럽게 옅어지게 그리기 위한 띠 조각(그리기 전용). 없으면 빈 배열."
           }
         },
         "required": [
@@ -29811,6 +29818,16 @@
             "type": "string",
             "description": "시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422.",
             "format": "date-time"
+          },
+          "similarity_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "지금 실시간 감시에 쓰는 유사도 기준(따로 정하지 않았으면 사건 유사도 기준)"
+          },
+          "similarity_threshold_custom": {
+            "type": "boolean",
+            "description": "실시간 기준을 사건 유사도 기준과 따로 정했는지"
           }
         },
         "required": [
@@ -29818,7 +29835,9 @@
           "enabled",
           "status",
           "cameras",
-          "updated_at"
+          "updated_at",
+          "similarity_threshold",
+          "similarity_threshold_custom"
         ],
         "additionalProperties": false
       },
@@ -29831,6 +29850,15 @@
           "expected_case_version": {
             "type": "integer",
             "minimum": 1
+          },
+          "similarity_threshold": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1,
+            "description": "실시간 출현 알림 유사도 기준(이 사건의 실시간 감시만). 생략하면 그대로. null이면 사건 유사도 기준(동선 추적 후보 기준)을 따름. enabled가 지금 값과 같아도 이 값만 바꿀 수 있음. 출현 알림 높음 기준보다 낮아야 함(THRESHOLD_INVALID)"
           }
         },
         "required": [
@@ -31942,6 +31970,35 @@
         ],
         "additionalProperties": false,
         "description": "기준 이후 지나갔다면 찍혔어야 할 카메라. 그 시간대를 분석된 녹화 영상이나 실시간 감시가 덮었는데 비슷한 장면도 감시 알림도 없다."
+      },
+      "AreaLevelFade": {
+        "type": "object",
+        "description": "단계 경계를 옅어지게 그리기 위한 띠 조각(그리기 전용). level 단계 바깥에 붙고, step이 클수록 바깥이라 더 옅게 칠한다.",
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "steps": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/AreaGeometry"
+          }
+        },
+        "required": [
+          "level",
+          "step",
+          "steps",
+          "geometry"
+        ],
+        "additionalProperties": false
       }
     }
   },
@@ -32898,6 +32955,16 @@
     ]
   },
   "x-changelog": [
+    {
+      "version": "1.9.0",
+      "date": "2026-12-10",
+      "changes": [
+        "실시간 감시 유사도 기준을 사건 유사도 기준(동선 추적 후보 기준)과 따로 정할 수 있음: PUT /cases/{case_id}/watch에 similarity_threshold(선택, null이면 사건 기준을 따름)",
+        "WatchState에 similarity_threshold(지금 쓰는 실시간 기준)와 similarity_threshold_custom(따로 정했는지) 추가",
+        "감시를 켤 때 높음 기준 확인(THRESHOLD_INVALID)은 실시간 기준으로 함",
+        "SearchArea.level_fades(선택): 높음→중간, 중간→낮음 경계를 옅어지게 그리기 위한 띠 조각(그리기 전용, 판단에 쓰지 않음)"
+      ]
+    },
     {
       "version": "1.8.2",
       "date": "2026-12-10",

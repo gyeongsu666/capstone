@@ -1459,6 +1459,20 @@ class AreaLevel(BaseModel):
     max_travel_time_s: Annotated[float, Field(ge=0.0)]
 
 
+class AreaLevelFade(BaseModel):
+    """
+    단계 경계를 옅어지게 그리기 위한 띠 조각(그리기 전용). level 단계 바깥에 붙고, step이 클수록 바깥이라 더 옅게 칠한다.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    level: Annotated[int, Field(ge=1, le=2)]
+    step: Annotated[int, Field(ge=1)]
+    steps: Annotated[int, Field(ge=1)]
+    geometry: AreaGeometry
+
+
 class HazardOverlap(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1536,6 +1550,17 @@ class WatchState(BaseModel):
             description="시간대 필수 RFC3339. 저장 UTC, 응답 Z 또는 오프셋. 시간대 없는 값은 422."
         ),
     ]
+    similarity_threshold: Annotated[
+        float,
+        Field(
+            description="지금 실시간 감시에 쓰는 유사도 기준(따로 정하지 않았으면 사건 유사도 기준)",
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+    similarity_threshold_custom: Annotated[
+        bool, Field(description="실시간 기준을 사건 유사도 기준과 따로 정했는지")
+    ]
 
 
 class WatchPut(BaseModel):
@@ -1544,6 +1569,14 @@ class WatchPut(BaseModel):
     )
     enabled: bool
     expected_case_version: Annotated[int, Field(ge=1)]
+    similarity_threshold: Annotated[
+        float | None,
+        Field(
+            description="실시간 출현 알림 유사도 기준(이 사건의 실시간 감시만). 생략하면 그대로. null이면 사건 유사도 기준(동선 추적 후보 기준)을 따름. enabled가 지금 값과 같아도 이 값만 바꿀 수 있음. 출현 알림 높음 기준보다 낮아야 함(THRESHOLD_INVALID)",
+            ge=0.0,
+            le=1.0,
+        ),
+    ] = None
 
 
 class Alert(BaseModel):
@@ -2519,6 +2552,12 @@ class SearchArea(BaseModel):
             description="안 찍힌 카메라. 세 단계 모두 이 카메라 지점을 지나는 길을 막아 그 너머를 범위에서 뺀다(카메라를 지나지 않는 샛길은 남김). 있으면 warnings에 ABSENCE_APPLIED도 붙는다."
         ),
     ]
+    level_fades: Annotated[
+        list[AreaLevelFade],
+        Field(
+            description="높음→중간, 중간→낮음 경계를 자연스럽게 옅어지게 그리기 위한 띠 조각(그리기 전용). 없으면 빈 배열."
+        ),
+    ] = []
 
 
 class Camera(BaseModel):

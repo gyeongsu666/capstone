@@ -124,7 +124,7 @@ class Config:
 
 
 def load_config() -> Config:
-    from app.tracking_common import active_route_decisions
+    from app.tracking_common import active_route_decisions, watch_threshold
     from app.walkgraph import dijkstra, load_graph
 
     cfg = Config()
@@ -142,7 +142,7 @@ def load_config() -> Config:
             speeds = {p["person_type"]: p["max_speed_mps"] for p in settings.walking_speed_presets or []}
             route = active_route_decisions(db, case.id)
             last = route[-1] if route else None
-            wc = WatchCase(case.id, [float(x) for x in case.query_embedding], case.similarity_threshold,
+            wc = WatchCase(case.id, [float(x) for x in case.query_embedding], watch_threshold(case),
                            float(speeds.get(case.person_type, 1.5)), last.camera_id if last else case.origin_node_id,
                            last.observed_end_at if last else case.last_seen_at)
             if wc.last_camera in graph.nodes:

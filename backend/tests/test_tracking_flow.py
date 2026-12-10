@@ -229,6 +229,40 @@ def test_watch_and_alert_decision(world):
     assert off.json()["status"] == "stopped"
 
 
+def test_watch_threshold_is_separate_from_case_threshold(world):
+    """1.9.0: 실시간 기준은 사건 기준과 따로. 생략하면 그대로, null이면 사건 기준, 높음 기준 이상이면 409."""
+    from app.db import session_scope
+    from app.models import Case
+
+    admin, user, cid, ids, (c1, wp, c2) = world
+    cam = admin.get("/api/cameras").json()["items"]
+    admin.patch(f"/api/cameras/{c2}", {"stream_url": "file:///data/media/demo/c2.mp4",
+                                        "expected_version": next(c["version"] for c in cam if c["node_id"] == c2)})
+    v = lambda: user.get(f"/api/cases/{cid}").json()["version"]  # noqa: E731
+    st = user.get(f"/api/cases/{cid}/watch").json()
+    assert st["similarity_threshold"] == 0.6 and st["similarity_threshold_custom"] is False
+    # 끈 상태에서 기준만 바꿀 수 있다
+    r = user.put(f"/api/cases/{cid}/watch", {"enabled": False, "expected_case_version": v(), "similarity_threshold": 0.4})
+    assert r.status_code == 200, r.text
+    assert r.json()["similarity_threshold"] == 0.4 and r.json()["similarity_threshold_custom"] is True and not r.json()["enabled"]
+    # 켤 때 생략하면 따로 정한 기준이 그대로
+    on = user.put(f"/api/cases/{cid}/watch", {"enabled": True, "expected_case_version": v()}).json()
+    assert on["enabled"] and on["similarity_threshold"] == 0.4
+    with session_scope() as db:
+        c = db.get(Case, cid)
+        assert c.similarity_threshold == 0.6 and c.watch_similarity_threshold == 0.4  # 동선 추적 기준은 그대로
+    # 높음 기준(0.8) 이상은 안 된다
+    bad = user.put(f"/api/cases/{cid}/watch", {"enabled": True, "expected_case_version": v(), "similarity_threshold": 0.85})
+    assert bad.status_code == 409 and bad.json()["error"]["code"] == "THRESHOLD_INVALID"
+    # null이면 사건 기준으로 돌아간다
+    back = user.put(f"/api/cases/{cid}/watch", {"enabled": True, "expected_case_version": v(), "similarity_threshold": None}).json()
+    assert back["similarity_threshold"] == 0.6 and back["similarity_threshold_custom"] is False
+    # 같은 값을 다시 보내면 버전이 오르지 않는다
+    before = v()
+    user.put(f"/api/cases/{cid}/watch", {"enabled": True, "expected_case_version": before, "similarity_threshold": None})
+    assert v() == before
+
+
 def test_decision_audit_has_id_and_absence_ignores_unconfirmed_lookalikes(world):
     """6단계에서 고친 것: 판단 이용 기록에 판단 번호, 비슷한 사람이 찍힌 카메라는 '나타나지 않음'으로 치지 않음."""
     from sqlalchemy import select

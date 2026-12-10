@@ -87,7 +87,9 @@ def watch_state(db: Session, case: Case) -> dict:
         overall = "starting"
     else:
         overall = "unknown"
-    return {"case_id": case.id, "enabled": case.watch_enabled, "status": overall, "cameras": cameras, "updated_at": case.updated_at}
+    return {"case_id": case.id, "enabled": case.watch_enabled, "status": overall, "cameras": cameras, "updated_at": case.updated_at,
+            "similarity_threshold": tc.watch_threshold(case),
+            "similarity_threshold_custom": case.watch_similarity_threshold is not None}
 
 
 @router.get("/api/cases/{case_id}/watch", response_model=S.WatchState, summary="실시간 감시 상태")
@@ -98,25 +100,33 @@ def get_watch(case_id: int, auth: AuthContext = Depends(require_user), db: Sessi
 @router.put("/api/cases/{case_id}/watch", response_model=S.WatchState, summary="실시간 감시 시작·중지")
 def put_watch(case_id: int, body: S.WatchPut, request: Request, auth: AuthContext = Depends(require_user),
               db: Session = Depends(get_db)):
-    """true는 접수일 뿐 실제 입력 정상을 보장하지 않는다. 같은 값이면 버전이 맞을 때 현재 상태를 돌려준다."""
-    data = body.model_dump(mode="json")
+    """true는 접수일 뿐 실제 입력 정상을 보장하지 않는다. 같은 값이면 버전이 맞을 때 현재 상태를 돌려준다.
+    similarity_threshold를 보내면 실시간 기준만 바꾼다(null이면 사건 기준을 따름). 켜고 끄기와 함께 보내도 된다."""
+    data = body.model_dump(mode="json", exclude_unset=True)
     case = load_case(db, auth, case_id, for_update=True)
     ensure_case_open(case)
     check_version(case.version, data["expected_case_version"], context={"case_id": case.id})
-    if data["enabled"] == case.watch_enabled:
+    th_changed = "similarity_threshold" in data and data["similarity_threshold"] != case.watch_similarity_threshold
+    if data["enabled"] == case.watch_enabled and not th_changed:
         return dump(S.WatchState, watch_state(db, case))
+    if th_changed:
+        case.watch_similarity_threshold = data["similarity_threshold"]
     if data["enabled"]:
-        require_query_ready(case)
         settings = db.get(SystemSettings, 1)
-        if settings.alert_high_threshold is None:
-            raise ApiError(409, "SETTINGS_NOT_CONFIGURED", "관리자가 출현 알림 높음 기준을 먼저 정해야 해요.")
-        if case.similarity_threshold >= settings.alert_high_threshold:
-            raise ApiError(409, "THRESHOLD_INVALID", "유사도 기준이 높음 기준보다 낮아야 감시를 켤 수 있어요.")
-        if not stream_cameras(db):
-            raise ApiError(409, "NO_STREAM_CAMERA", "실시간 영상이 연결된 카메라가 없어요.")
+        if not case.watch_enabled:
+            require_query_ready(case)
+            if settings.alert_high_threshold is None:
+                raise ApiError(409, "SETTINGS_NOT_CONFIGURED", "관리자가 출현 알림 높음 기준을 먼저 정해야 해요.")
+            if not stream_cameras(db):
+                raise ApiError(409, "NO_STREAM_CAMERA", "실시간 영상이 연결된 카메라가 없어요.")
+        if settings.alert_high_threshold is not None and tc.watch_threshold(case) >= settings.alert_high_threshold:
+            raise ApiError(409, "THRESHOLD_INVALID", "실시간 유사도 기준이 높음 기준보다 낮아야 감시를 켤 수 있어요.",
+                           context={"alert_high_threshold": settings.alert_high_threshold})
+    action = ("WATCH_START" if data["enabled"] else "WATCH_STOP") if data["enabled"] != case.watch_enabled else "WATCH_THRESHOLD"
     case.watch_enabled = data["enabled"]
     case.version, case.updated_at = case.version + 1, utcnow()
-    record_audit(db, request, auth.user, "WATCH_START" if data["enabled"] else "WATCH_STOP", "case", case.id, case_id=case.id)
+    record_audit(db, request, auth.user, action, "case", case.id, case_id=case.id,
+                 changed_fields=["watch_similarity_threshold"] if th_changed else ())
     db.commit()
     db.refresh(case)
     tc.notify_watch(case.id)

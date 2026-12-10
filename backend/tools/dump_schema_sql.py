@@ -35,7 +35,10 @@ LATER_TABLES = {"road_nodes", "road_edges", "watch_coverage"}  # 0002_road_graph
 LATER_COLUMNS = {
     "cameras": {"live_video_path", "live_starts_at", "live_duration_s"},  # 0003_live_video
     "system_settings": {"road_map_bbox"},  # 0005_road_bbox
+    "cases": {"watch_similarity_threshold"},  # 0007_watch_threshold
 }
+# 0001 이후 마이그레이션이 더한 이름 있는 CHECK. 0001 출력에서는 뺀다
+LATER_CONSTRAINTS = {"cases_watch_threshold_check"}  # 0007_watch_threshold
 # 0001 이후 마이그레이션이 바꾼 CHECK. 0001 출력에는 바꾸기 전 모양을 쓴다(지금 모양 → 0001 모양)
 LATER_CHECKS = {
     "direction IN ('forward','backward','all')": "direction IN ('forward','backward')",  # 0004_search_all
@@ -50,7 +53,8 @@ def render() -> str:
     for table in tables:
         ddl = str(CreateTable(table).compile(dialect=dialect)).strip()
         later = LATER_COLUMNS.get(table.name, set())
-        ddl = "\n".join(line for line in ddl.split("\n") if line.strip().split(" ")[0] not in later)
+        ddl = "\n".join(line for line in ddl.split("\n") if line.strip().split(" ")[0] not in later
+                        and not any(f"CONSTRAINT {c} " in line for c in LATER_CONSTRAINTS))
         for now, first in LATER_CHECKS.items():
             ddl = ddl.replace(now, first)
         parts.append(ddl + ";")

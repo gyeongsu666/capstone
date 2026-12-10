@@ -45,6 +45,11 @@ def decision_out(db: Session, d: Decision, users: dict[int, User] | None = None)
     }
 
 
+def watch_threshold(case) -> float:
+    """실시간 감시 유사도 기준: 따로 정한 값, 없으면 사건 유사도 기준"""
+    return case.watch_similarity_threshold if case.watch_similarity_threshold is not None else case.similarity_threshold
+
+
 def active_route_decisions(db: Session, case_id: int) -> list[Decision]:
     """동선·범위·감시 기준: 유효한 확정 판단 중 재확인 필요가 아닌 것, 관찰 시각 순."""
     return list(db.scalars(select(Decision).where(
