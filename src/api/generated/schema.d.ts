@@ -1154,6 +1154,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/{case_id}/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 확정 동선 내려받기 파일 만들기
+         * @description 보고서.pdf, 동선.csv(UTF-8 BOM), 영상/*.mp4(인물 박스를 그려 넣음)를 ZIP으로 만든다. GET /api/tasks/{task_id}가 done이면 파일을 받는다. 종료된 사건도 된다.
+         */
+        post: operations["create_case_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/exports/{task_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 확정 동선 내려받기 파일(ZIP)
+         * @description 완료된 case_export 작업의 파일. 한 시간쯤 지나면 지워져 404 MEDIA_NOT_FOUND(다시 만들기). 받을 때마다 이용 기록 CASE_EXPORT.
+         */
+        get: operations["get_case_export_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1519,7 +1559,7 @@ export interface components {
             /** Format: uuid */
             task_id: string;
             /** @enum {string} */
-            kind: "video_analysis" | "query_embedding" | "candidate_search" | "walk_graph_recalculation";
+            kind: "video_analysis" | "query_embedding" | "candidate_search" | "walk_graph_recalculation" | "case_export";
             case_id: number | null;
             video_id: number | null;
             /** @enum {string} */
@@ -13009,6 +13049,295 @@ export interface operations {
                     "X-Request-ID"?: string;
                     "Cache-Control"?: "no-store";
                     "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    create_case_export: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 로그인/비밀번호 변경 응답의 세션 연계 토큰. 서버는 Origin도 검증한다. */
+                "X-CSRF-Token": string;
+                /** @description 동일 사용자·메소드·주소·키로 재전송하면 저장된 상태코드·본문 재사용. 다른 본문은 409. 보존 24시간 제안. 큐 발행 불명확 시 재업로드 대신 같은 키로 결과/상태 확인. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 성공 */
+            202: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskAccepted"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED, CSRF_INVALID */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: IDEMPOTENCY_KEY_REUSED, ROUTE_EMPTY */
+            409: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: UNSUPPORTED_MEDIA_TYPE */
+            415: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE, QUEUE_PUBLISH_FAILED, QUEUE_PUBLISH_UNCERTAIN, STORAGE_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_case_export_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+            };
+            path: {
+                case_id: number;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Content-Length"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": components["schemas"]["BinaryMedia"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND, MEDIA_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: MEDIA_DELETE_PENDING */
+            409: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {

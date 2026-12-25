@@ -37,6 +37,7 @@ import { CaseManageMenu } from '@/pages/cases/manage/CaseManageMenu';
 import { CandidateQueue } from '@/pages/route-tracking/CandidateQueue';
 import { PersonPickerModal } from '@/pages/route-tracking/PersonPickerModal';
 import { QueryBar } from '@/pages/route-tracking/QueryBar';
+import { ExportButton } from '@/pages/route-tracking/ExportButton';
 import { SearchProgress } from '@/pages/route-tracking/SearchProgress';
 import { TimelineTab } from '@/pages/route-tracking/TimelineTab';
 import { AreaSection } from '@/pages/search-area/AreaSection';
@@ -454,7 +455,12 @@ export function RouteTrackingPage() {
             ? `확정 ${caseView.confirmedCount} · 확인 대기 ${caseView.pendingCount ?? '—'}${lastSeen}`
             : undefined
         }
-        extra={<CaseManageMenu caseId={caseId} />}
+        extra={
+          <>
+            <ExportButton key={caseId} caseId={caseId} disabled={!route?.scenes.length} />
+            <CaseManageMenu caseId={caseId} />
+          </>
+        }
       />
       {query && (
         <QueryBar
