@@ -8,6 +8,7 @@ import type { S, ServerCase, ServerPendingCount } from '@/api/server';
 import {
   fromServerAlert,
   fromServerCaseScene,
+  isClipPreparing,
   fromServerSearchArea,
   fromServerWatch,
 } from '@/api/view';
@@ -206,6 +207,8 @@ export function useCaseSceneDetail(caseId: string, sceneId: string | null) {
     queryFn: () => getCaseScene(caseId, sceneId!),
     enabled: !!sceneId,
     select: fromServerCaseScene,
-    staleTime: 5 * 60_000,
+    // 출현 앞뒤 영상은 알림 몇 초 뒤에 준비된다. 그동안만 다시 받는다
+    refetchInterval: (q) => (q.state.data && isClipPreparing(q.state.data) ? 2_000 : false),
+    staleTime: (q) => (q.state.data && isClipPreparing(q.state.data) ? 0 : 5 * 60_000),
   });
 }

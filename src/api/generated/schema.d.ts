@@ -1046,6 +1046,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/{case_id}/alerts/{alert_id}/clip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 출현 알림 앞뒤 영상(5초씩)
+         * @description 맡은 사건만. Range 요청을 받는다. 영상이 없으면 404 MEDIA_NOT_FOUND.
+         */
+        get: operations["get_alert_clip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tracklets/{tracklet_id}/highlight": {
         parameters: {
             query?: never;
@@ -1577,7 +1597,8 @@ export interface components {
         };
         /** @description clip_start_s < clip_end_s ≤ duration_s. playback_url은 보관 원본에 시간 대응하는 브라우저용 MP4. highlight_url은 대상 bbox를 강조한 별도 MP4가 준비됐을 때만 제공. 현재 MD에는 강조 영상 생성 과정이 없어 제안 기능으로 분리. */
         MediaSegment: {
-            video_id: number;
+            /** @description 녹화 영상. 출현 알림 앞뒤 영상이면 null. */
+            video_id: number | null;
             /**
              * Format: uri-reference
              * @description 동일 출처의 인증된 API 상대 URL. 서버 파일 경로를 노출하지 않는다.
@@ -1931,25 +1952,22 @@ export interface components {
              */
             calculated_at: string;
         };
-        /** @description 실시간 알림에 녹화 파일이 없으면 media=null. 스냅샷만 제공. */
+        /** @description 실시간 알림은 감시 워커가 잘라 둔 출현 앞뒤 5초 영상을 준다. 만드는 중이면 media=null, media_unavailable_reason=LIVE_CLIP_PREPARING(잠시 뒤 다시 조회). 영상이 없으면 LIVE_ALERT_SNAPSHOT_ONLY(스냅샷만). */
         CaseScene: {
             scene: components["schemas"]["RouteScene"];
             media: components["schemas"]["MediaSegment"] | null;
             trajectory: components["schemas"]["TrajectoryPoint"][];
             media_unavailable_reason: string | null;
+            /** @description trajectory 픽셀 기준 원본 크기. 재생할 영상이 없으면 null. */
+            source_width_px: number | null;
+            /** @description trajectory 픽셀 기준 원본 크기. 재생할 영상이 없으면 null. */
+            source_height_px: number | null;
         };
         AreaLevel: {
             level: number;
             label: string;
             geometry: components["schemas"]["AreaGeometry"] | null;
             max_travel_time_s: number;
-        };
-        /** @description 단계 경계를 옅어지게 그리기 위한 띠 조각(그리기 전용). level 단계 바깥에 붙고, step이 클수록 바깥이라 더 옅게 칠한다. */
-        AreaLevelFade: {
-            level: number;
-            step: number;
-            steps: number;
-            geometry: components["schemas"]["AreaGeometry"];
         };
         HazardOverlap: {
             zone_id: number;
@@ -2523,6 +2541,13 @@ export interface components {
         AreaAbsentCamera: {
             camera_id: number;
             name: string;
+        };
+        /** @description 단계 경계를 옅어지게 그리기 위한 띠 조각(그리기 전용). level 단계 바깥에 붙고, step이 클수록 바깥이라 더 옅게 칠한다. */
+        AreaLevelFade: {
+            level: number;
+            step: number;
+            steps: number;
+            geometry: components["schemas"]["AreaGeometry"];
         };
     };
     responses: never;
@@ -11904,6 +11929,184 @@ export interface operations {
                 headers: {
                     "X-Request-ID"?: string;
                     "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: VALIDATION_ERROR */
+            422: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: RATE_LIMITED */
+            429: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: INTERNAL_ERROR */
+            500: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: DEPENDENCY_UNAVAILABLE */
+            503: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    get_alert_clip: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 미제공이면 서버 발급. 응답 X-Request-ID와 ErrorResponse.request_id에 동일 값. */
+                "X-Request-ID"?: string;
+                /** @description 단일 바이트 범위만 지원. 초 단위가 아님. */
+                Range?: string;
+            };
+            path: {
+                case_id: number;
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 성공 */
+            200: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Content-Length"?: number;
+                    "Accept-Ranges"?: "bytes";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": components["schemas"]["BinaryMedia"];
+                };
+            };
+            /** @description 부분 바이트 영상 */
+            206: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Accept-Ranges"?: "bytes";
+                    "Content-Length"?: number;
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": components["schemas"]["BinaryMedia"];
+                };
+            };
+            /** @description 오류: MALFORMED_REQUEST */
+            400: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: UNAUTHENTICATED, SESSION_EXPIRED */
+            401: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: FORBIDDEN, PASSWORD_CHANGE_REQUIRED */
+            403: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: RESOURCE_NOT_FOUND, MEDIA_NOT_FOUND */
+            404: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: MEDIA_DELETE_PENDING */
+            409: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                    "text/plain": string;
+                    "text/html": string;
+                };
+            };
+            /** @description 오류: RANGE_NOT_SATISFIABLE */
+            416: {
+                headers: {
+                    "X-Request-ID"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Content-Range"?: string;
                     [name: string]: unknown;
                 };
                 content: {

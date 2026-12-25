@@ -611,9 +611,21 @@ export const fromServerAlert = (a: S['Alert']): AlertView => ({
   sceneId: `alert:${a.alert_id}`,
 });
 
-/** 사건 장면 상세(alert:{id} 등). 원본 크기를 몰라 박스는 그리지 않는다 */
-export const fromServerCaseScene = (cs: S['CaseScene']) =>
-  fromServerMediaScene(fromServerRouteScene(cs.scene), cs.media, cs.trajectory, null);
+/** 사건 장면 상세(alert:{id} 등). preparing: 출현 앞뒤 영상을 서버가 아직 만드는 중 */
+export const fromServerCaseScene = (cs: S['CaseScene']) => ({
+  ...fromServerMediaScene(
+    fromServerRouteScene(cs.scene),
+    cs.media,
+    cs.trajectory,
+    cs.source_width_px && cs.source_height_px
+      ? { w: cs.source_width_px, h: cs.source_height_px }
+      : null,
+  ),
+  preparing: isClipPreparing(cs),
+});
+
+export const isClipPreparing = (cs: S['CaseScene']) =>
+  cs.media_unavailable_reason === 'LIVE_CLIP_PREPARING';
 
 // ---------- 영상 ----------
 

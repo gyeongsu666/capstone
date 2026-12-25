@@ -71,6 +71,7 @@ export function TimelineTab({
       <VideoPlayerModal
         scene={playing ? (detail?.scene ?? playing) : null}
         track={detail?.track}
+        preparing={isAlertScene && caseSceneDetail?.preparing}
         onClose={() => setPlaying(null)}
       />
     </>

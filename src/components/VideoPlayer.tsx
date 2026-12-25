@@ -82,7 +82,7 @@ function useFrameTime(
   return t;
 }
 
-const NO_MEDIA = '영상 없음(가짜 데이터)';
+const NO_MEDIA = '영상 없음 · 대표 사진';
 
 interface VideoPlayerProps {
   scene: SceneView;
@@ -91,6 +91,8 @@ interface VideoPlayerProps {
   /** 서버 장면 구간(이미 장면 앞뒤 5초 포함) 밖으로 더 보여줄 시간(초) */
   paddingSec?: number;
   autoPlay?: boolean;
+  /** 서버가 영상을 아직 만드는 중 */
+  preparing?: boolean;
   style?: CSSProperties;
 }
 
@@ -100,6 +102,7 @@ export function VideoPlayer({
   track = [],
   paddingSec = 0,
   autoPlay = true,
+  preparing = false,
   style,
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -132,7 +135,7 @@ export function VideoPlayer({
         }}
       >
         {!scene.videoUrl || failed ? (
-          <MediaFallback scene={scene} message={NO_MEDIA} />
+          <MediaFallback scene={scene} message={preparing ? '영상을 준비하고 있어요' : NO_MEDIA} />
         ) : (
           <>
             <video
@@ -275,10 +278,12 @@ export function ClipPlayer({
 export function VideoPlayerModal({
   scene,
   track,
+  preparing,
   onClose,
 }: {
   scene: SceneView | null;
   track?: TrackPointView[];
+  preparing?: boolean;
   onClose: () => void;
 }) {
   return (
@@ -290,7 +295,7 @@ export function VideoPlayerModal({
       destroyOnHidden
       title={scene ? `${scene.cameraCode} ${formatTime(scene.startAt)} 장면` : ''}
     >
-      {scene && <VideoPlayer scene={scene} track={track} />}
+      {scene && <VideoPlayer scene={scene} track={track} preparing={preparing} />}
     </Modal>
   );
 }

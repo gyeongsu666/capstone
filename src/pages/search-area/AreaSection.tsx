@@ -508,6 +508,7 @@ export function AreaSection({ caseId, pending, activeCameraId, autoWatch }: Area
       <VideoPlayerModal
         scene={playingSceneId ? (playingDetail?.scene ?? null) : null}
         track={playingDetail?.track}
+        preparing={playingDetail?.preparing}
         onClose={() => setPlayingSceneId(null)}
       />
       {(() => {

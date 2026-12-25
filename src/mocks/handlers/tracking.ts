@@ -556,6 +556,8 @@ export const trackingHandlers = [
           media: toServerMedia(sc),
           trajectory: trajectoryOf(sc),
           media_unavailable_reason: null,
+          source_width_px: null,
+          source_height_px: null,
         });
       }
       if (kind !== 'tracklet' || !tid)
@@ -568,6 +570,8 @@ export const trackingHandlers = [
         media: toServerMedia(scene),
         trajectory: trajectoryOf(scene),
         media_unavailable_reason: null,
+        source_width_px: null,
+        source_height_px: null,
       });
     }),
   ),
