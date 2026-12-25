@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.media import VideoProbe
-from app.watch_worker import live_position
+from app.watch_worker import CameraRunner, PendingClip, Source, clip_boxes, clip_range, live_position
 
 PT = lambda lon, lat: {"type": "Point", "coordinates": [lon, lat]}  # noqa: E731
 
@@ -15,6 +15,42 @@ def test_live_position_waits_plays_then_ends():
     assert live_position(start, 60, start - timedelta(seconds=20)) == ("waiting", 20)
     assert live_position(start, 60, start + timedelta(seconds=15)) == ("live", 15)
     assert live_position(start, 60, start + timedelta(seconds=60)) == ("ended", 0.0)
+
+
+def test_clip_range_and_boxes():
+    assert clip_range(20, 60) == (15, 25)
+    assert clip_range(2, 60) == (0, 7) and clip_range(58, 60) == (53, 60)
+    assert clip_range(20, None) == (15, 25)
+    boxes = [(14.9, 1, 1, 1, 1), (15.0, 10, 20, 30, 40), (25.0, 11, 20, 30, 40), (25.1, 1, 1, 1, 1)]
+    assert clip_boxes(boxes, 15, 25) == [[0, 10, 20, 30, 40], [10, 11, 20, 30, 40]]
+
+
+def test_runner_saves_clip_after_padding(monkeypatch):
+    """뒤쪽 5초가 지나야 자르고, 박스는 앞 5초부터. 영상이 끝나면 기다리던 것을 바로 자른다."""
+    import threading
+
+    import app.watch_worker as ww
+
+    saved, done = [], threading.Semaphore(0)
+    monkeypatch.setattr(ww, "save_clip", lambda *a: (saved.append(a), done.release()))
+    r = CameraRunner(1, Source("/data/live.mp4", datetime.now(timezone.utc), 60.0), {}, None, None)
+    r.frame_size = (1280, 720)
+    for i in range(0, 41):  # 0~20초, 0.5초마다
+        r.remember_boxes(i / 2, [(7, (i, 0, 10, 20))])
+    assert r.boxes[7][0][0] == 15.0  # 최근 5초만 남는다
+    r.clips.append(PendingClip(3, 9, 7, 15.0, 25.0))
+    for i in range(41, 51):
+        r.flush_clips(i / 2 - 0.5)
+        r.remember_boxes(i / 2, [(7, (i, 0, 10, 20))])
+    assert not saved and r.boxes[7][0][0] == 15.0
+    r.flush_clips(25.0)
+    assert done.acquire(timeout=5)
+    clip, src, boxes, size = saved[0]
+    assert (clip.alert_id, src, size) == (3, "/data/live.mp4", (1280, 720)) and (boxes[0][0], boxes[-1][0]) == (0, 10) and not r.clips
+    r.clips.append(PendingClip(4, 9, 7, 20.0, 30.0))
+    r.flush_clips()
+    assert done.acquire(timeout=5) and saved[1][0].alert_id == 4
+    assert CameraRunner(1, Source("rtsp://cam/1"), {}, None, None).can_clip() is False
 
 
 @pytest.fixture

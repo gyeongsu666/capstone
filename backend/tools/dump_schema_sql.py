@@ -36,6 +36,7 @@ LATER_COLUMNS = {
     "cameras": {"live_video_path", "live_starts_at", "live_duration_s"},  # 0003_live_video
     "system_settings": {"road_map_bbox"},  # 0005_road_bbox
     "cases": {"watch_similarity_threshold"},  # 0007_watch_threshold
+    "watch_alerts": {"clip_started_at", "clip_path", "clip_duration_s", "clip_width", "clip_height", "clip_trajectory"},  # 0008_alert_clip
 }
 # 0001 이후 마이그레이션이 더한 이름 있는 CHECK. 0001 출력에서는 뺀다
 LATER_CONSTRAINTS = {"cases_watch_threshold_check"}  # 0007_watch_threshold

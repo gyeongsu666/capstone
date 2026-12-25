@@ -229,6 +229,94 @@ def test_watch_and_alert_decision(world):
     assert off.json()["status"] == "stopped"
 
 
+def test_alert_clip_is_played_in_confirmed_scene(world, as_user):
+    """1.10.0: 알림을 확정하면 앞뒤 영상과 인물 박스를 준다. 만드는 중·못 만든 경우도 구분한다."""
+    from datetime import datetime, timezone
+
+    from app.db import session_scope
+    from app.media import abs_path
+    from app.models import WatchAlert
+
+    admin, user, cid, ids, (c1, wp, c2) = world
+    now = datetime.now(timezone.utc)
+    with session_scope() as db:
+        alert = WatchAlert(case_id=cid, camera_id=c2, detected_at=now, score=0.84, level="high", snapshot_path="alerts/x.jpg",
+                           clip_started_at=now - timedelta(seconds=5),
+                           reason={"threshold": 0.6, "model_name": MODEL, "time_feasible": True, "reason_codes": ["APPEARANCE_MATCH"], "summary": "s"})
+        db.add(alert)
+        db.flush()
+        aid = alert.id
+    url = f"/api/cases/{cid}/alerts/{aid}"
+    assert user.get(f"{url}/clip").json()["error"]["code"] == "MEDIA_NOT_FOUND"
+    assert user.post(f"{url}/decision", {"decision": "confirmed", "expected_version": 1}).status_code == 200
+    get = lambda: user.get(f"/api/cases/{cid}/scenes/alert:{aid}").json()  # noqa: E731
+    assert get()["media"] is None and get()["media_unavailable_reason"] == "LIVE_CLIP_PREPARING"
+
+    path = abs_path(f"alerts/{cid}/clip.mp4")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"0123456789")
+    with session_scope() as db:
+        a = db.get(WatchAlert, aid)
+        a.clip_path, a.clip_duration_s, a.clip_width, a.clip_height = f"alerts/{cid}/clip.mp4", 10.0, 1280, 720
+        a.clip_trajectory = [[4.5, 100, 50, 40, 120], [5.0, 110, 50, 40, 120]]
+    scene = get()
+    assert scene["media"]["playback_url"] == f"{url}/clip" and scene["media"]["video_id"] is None
+    assert (scene["media"]["clip_start_s"], scene["media"]["clip_end_s"]) == (0, 10) and scene["media_unavailable_reason"] is None
+    assert (scene["source_width_px"], scene["source_height_px"]) == (1280, 720)
+    assert scene["trajectory"][0] == {"offset_s": 4.5, "x_px": 100, "y_px": 50, "width_px": 40, "height_px": 120}
+    part = user.get(f"{url}/clip", headers={"Range": "bytes=2-4"})
+    assert part.status_code == 206 and part.content == b"234" and part.headers["content-type"] == "video/mp4"
+    assert as_user("other").get(f"{url}/clip").status_code == 404  # 맡지 않은 사건
+
+    with session_scope() as db:
+        a = db.get(WatchAlert, aid)
+        a.clip_path, a.detected_at = None, now - timedelta(minutes=5)
+    assert get()["media_unavailable_reason"] == "LIVE_ALERT_SNAPSHOT_ONLY"
+
+
+def test_watch_worker_attaches_clip_to_alert(world, monkeypatch):
+    """감시 워커 한 바퀴(가짜 모델): 알림 저장 → 5초 뒤 영상·박스가 그 알림에 붙는다. 같은 트랙은 한 번만."""
+    import threading
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+
+    import app.watch_worker as ww
+    from app.db import session_scope
+    from app.media import abs_path
+    from app.models import WatchAlert
+
+    admin, user, cid, ids, (c1, wp, c2) = world
+    cuts = []
+
+    def fake_cut(src, dst, start_s, duration_s):
+        cuts.append((src.name, start_s, duration_s))
+        dst.write_bytes(b"mp4")
+
+    monkeypatch.setattr(ww, "cut_clip", fake_cut)
+    arr = lambda v: NS(cpu=lambda: NS(numpy=lambda: np.array(v, dtype=np.float32)))  # noqa: E731
+    yolo = NS(track=lambda *a, **k: [NS(boxes=NS(id=arr([7]), xyxy=arr([[100, 50, 140, 170]]), conf=arr([0.9])))])
+    models = {"yolo": yolo, "device": "cpu", "encoder": NS(embed=lambda crop: np.array(vec(0.9)), model_id=MODEL),
+              "cv2": NS(imwrite=lambda p, crop: open(p, "wb").write(b"jpg"))}
+    case = ww.WatchCase(cid, vec(1.0), 0.6, 1.8, None, None)
+    runner = ww.CameraRunner(c2, ww.Source("/data/live.mp4", datetime.now(timezone.utc), 12.0),
+                             {"config": ww.Config(cases=[case], high=0.8)}, None, None)
+    frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    for i in range(48, 97):  # 6초부터 12초(영상 끝)까지 초당 8장
+        runner.process(models, frame, "tracker", i / 8)
+        runner.flush_clips(i / 8)
+    for th in [t for t in threading.enumerate() if t.name.startswith("clip-")]:
+        th.join(5)
+    with session_scope() as db:
+        alerts = db.query(WatchAlert).filter_by(case_id=cid, camera_id=c2).all()
+        assert len(alerts) == 1
+        a = alerts[0]
+        assert cuts == [("live.mp4", 1.25, 10.0)] and abs_path(a.clip_path).read_bytes() == b"mp4"
+        assert (a.clip_duration_s, a.clip_width, a.clip_height) == (10.0, 1280, 720)
+        assert (a.detected_at - a.clip_started_at).total_seconds() == pytest.approx(5.0)
+        assert a.clip_trajectory[0] == [4.75, 100.0, 50.0, 40.0, 120.0] and a.clip_trajectory[-1][0] <= 10.0
+
+
 def test_watch_threshold_is_separate_from_case_threshold(world):
     """1.9.0: 실시간 기준은 사건 기준과 따로. 생략하면 그대로, null이면 사건 기준, 높음 기준 이상이면 409."""
     from app.db import session_scope

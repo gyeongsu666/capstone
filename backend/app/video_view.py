@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth import AuthContext, can_access_case
 from app.errors import ApiError
 from app.geo import as_geojson, parse_geojson
-from app.models import Camera, Node, Tracklet, TrackletEmbedding, Video
+from app.models import Camera, Node, Tracklet, TrackletEmbedding, Video, WatchAlert
 
 CLIP_PADDING_S = 5.0  # 장면 앞뒤 여유(초)
 VIDEO_NOT_FOUND = "영상을 찾을 수 없어요."
@@ -97,6 +97,15 @@ def media_out(video: Video, start_at: datetime, end_at: datetime) -> dict[str, A
         "video_id": video.id, "playback_url": f"/api/videos/{video.id}/stream", "recorded_start_at": video.recorded_start_at,
         "duration_s": float(video.duration_s or clip_end), "clip_start_s": clip_start, "clip_end_s": clip_end,
         "highlight_url": None, "highlight_status": "not_available",  # 하이라이트 영상은 만들지 않는다(D01)
+    }
+
+
+def alert_media_out(alert: WatchAlert) -> dict[str, Any]:
+    """출현 알림의 앞뒤 영상(파일 전체가 재생 구간). 녹화 영상이 아니라 video_id는 없다."""
+    return {
+        "video_id": None, "playback_url": f"/api/cases/{alert.case_id}/alerts/{alert.id}/clip",
+        "recorded_start_at": alert.clip_started_at, "duration_s": alert.clip_duration_s, "clip_start_s": 0.0,
+        "clip_end_s": alert.clip_duration_s, "highlight_url": None, "highlight_status": "not_available",
     }
 
 

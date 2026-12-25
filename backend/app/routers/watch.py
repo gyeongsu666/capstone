@@ -203,6 +203,12 @@ def get_alert_snapshot(case_id: int, alert_id: str, auth: AuthContext = Depends(
     return file_response(_alert_of(db, case, alert_id).snapshot_path, "image/jpeg")
 
 
+@router.get("/api/cases/{case_id}/alerts/{alert_id}/clip", tags=["파일 제공"], summary="출현 알림 앞뒤 영상")
+def get_alert_clip(case_id: int, alert_id: str, auth: AuthContext = Depends(require_user), db: Session = Depends(get_db)):
+    case = load_case(db, auth, case_id)
+    return file_response(_alert_of(db, case, alert_id).clip_path, "video/mp4")
+
+
 @router.post("/api/cases/{case_id}/alerts/{alert_id}/decision", response_model=S.AlertDecisionResponse, summary="출현 알림 예·아니오 응답")
 def decide_alert(case_id: int, alert_id: str, body: S.AlertDecisionRequest, request: Request,
                  auth: AuthContext = Depends(require_user), db: Session = Depends(get_db)):

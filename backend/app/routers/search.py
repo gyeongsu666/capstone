@@ -48,9 +48,10 @@ from app.tracking_common import (
     require_query_ready,
     scene_thumbnail_url,
 )
-from app.video_view import clip_window, media_out, tracklet_out, tracklet_select, trajectory_out
+from app.video_view import alert_media_out, clip_window, media_out, tracklet_out, tracklet_select, trajectory_out
 from app.walkgraph import dijkstra, first_step_fn, load_graph, path_line, path_nodes, raw_distance
 
+CLIP_PREPARING = timedelta(seconds=60)  # 이보다 오래 앞뒤 영상이 없으면 만들지 못한 것으로 본다
 router = APIRouter()
 SEARCH_ROW_LIMIT = 2000
 
@@ -428,7 +429,8 @@ def get_scene(case_id: int, scene_id: str, auth: AuthContext = Depends(require_u
         if video.lifecycle != "active":
             raise ApiError(409, "MEDIA_DELETE_PENDING", "삭제 예정인 영상이에요.")
         return dump(S.CaseScene, {"scene": scene, "media": media_out(video, t.start_at, t.end_at),
-                                  "trajectory": trajectory_out(t.trajectory), "media_unavailable_reason": None})
+                                  "trajectory": trajectory_out(t.trajectory), "media_unavailable_reason": None,
+                                  "source_width_px": video.width_px, "source_height_px": video.height_px})
     alert = db.get(WatchAlert, sid)
     media, reason = None, "LIVE_ALERT_SNAPSHOT_ONLY"
     if alert.source_video_id and alert.source_offset_s is not None:
@@ -436,4 +438,11 @@ def get_scene(case_id: int, scene_id: str, auth: AuthContext = Depends(require_u
         if video and video.playback_path and video.lifecycle == "active":
             at = video.recorded_start_at + timedelta(seconds=alert.source_offset_s)
             media, reason = media_out(video, at, at + timedelta(seconds=2)), None
-    return dump(S.CaseScene, {"scene": scene, "media": media, "trajectory": [], "media_unavailable_reason": reason})
+    size, boxes = (None, None), []
+    if alert.clip_path:  # 감시 워커가 잘라 둔 출현 앞뒤 영상
+        media, reason = alert_media_out(alert), None
+        size, boxes = (alert.clip_width, alert.clip_height), trajectory_out(alert.clip_trajectory)
+    elif media is None and alert.clip_started_at and utcnow() - alert.detected_at < CLIP_PREPARING:
+        reason = "LIVE_CLIP_PREPARING"
+    return dump(S.CaseScene, {"scene": scene, "media": media, "trajectory": boxes, "media_unavailable_reason": reason,
+                              "source_width_px": size[0], "source_height_px": size[1]})

@@ -2,7 +2,7 @@
 
 DB에는 MEDIA_ROOT 기준 상대 경로만 저장한다(서버를 옮겨도 경로가 깨지지 않게).
 폴더: videos/<video_id>/source.<ext>, videos/<video_id>/playback.mp4, tracklets/<video_id>/...,
-      queries/<case_id>/<query_version>.<ext>, alerts/<case_id>/<alert_id>.jpg
+      queries/<case_id>/<query_version>.<ext>, alerts/<case_id>/<무작위>.jpg(스냅샷)·.mp4(출현 앞뒤 영상)
 """
 import hashlib
 import json
@@ -127,6 +127,19 @@ def probe_video(path: Path) -> VideoProbe:
     if fps <= 0 or duration <= 0:
         raise ApiError(422, "VIDEO_PROBE_FAILED", "영상 길이·fps가 올바르지 않아요.")
     return VideoProbe(duration_s=duration, fps=fps, width=width, height=height, format_name=fmt)
+
+
+def cut_clip(src: Path, dst: Path, start_s: float, duration_s: float) -> None:
+    """영상에서 start_s부터 duration_s초를 브라우저용 H.264 MP4로 잘라 낸다(크기는 그대로, 시각은 0부터)."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.stem + ".part.mp4")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start_s:.3f}", "-i", str(src), "-t", f"{duration_s:.3f}", "-map", "0:v:0",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(tmp)]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, timeout=120)
+        tmp.replace(dst)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _register_heif() -> None:

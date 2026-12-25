@@ -774,6 +774,15 @@ class VideoAnalysis(BaseModel):
     model_name: str | None
 
 
+class VideoId1(RootModel[int]):
+    root: Annotated[
+        int,
+        Field(
+            description="녹화 영상. 출현 알림 앞뒤 영상이면 null.", ge=1, le=2147483647
+        ),
+    ]
+
+
 class MediaSegment(BaseModel):
     """
     clip_start_s < clip_end_s ≤ duration_s. playback_url은 보관 원본에 시간 대응하는 브라우저용 MP4. highlight_url은 대상 bbox를 강조한 별도 MP4가 준비됐을 때만 제공. 현재 MD에는 강조 영상 생성 과정이 없어 제안 기능으로 분리.
@@ -782,7 +791,9 @@ class MediaSegment(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    video_id: Annotated[int, Field(ge=1, le=2147483647)]
+    video_id: Annotated[
+        VideoId1 | None, Field(description="녹화 영상. 출현 알림 앞뒤 영상이면 null.")
+    ]
     playback_url: Annotated[
         str,
         Field(
@@ -1435,9 +1446,29 @@ class ConfirmedRoute(BaseModel):
     ]
 
 
+class SourceWidthPx(RootModel[int]):
+    root: Annotated[
+        int,
+        Field(
+            description="trajectory 픽셀 기준 원본 크기. 재생할 영상이 없으면 null.",
+            ge=1,
+        ),
+    ]
+
+
+class SourceHeightPx(RootModel[int]):
+    root: Annotated[
+        int,
+        Field(
+            description="trajectory 픽셀 기준 원본 크기. 재생할 영상이 없으면 null.",
+            ge=1,
+        ),
+    ]
+
+
 class CaseScene(BaseModel):
     """
-    실시간 알림에 녹화 파일이 없으면 media=null. 스냅샷만 제공.
+    실시간 알림은 감시 워커가 잘라 둔 출현 앞뒤 5초 영상을 준다. 만드는 중이면 media=null, media_unavailable_reason=LIVE_CLIP_PREPARING(잠시 뒤 다시 조회). 영상이 없으면 LIVE_ALERT_SNAPSHOT_ONLY(스냅샷만).
     """
 
     model_config = ConfigDict(
@@ -1447,6 +1478,14 @@ class CaseScene(BaseModel):
     media: MediaSegment | None
     trajectory: list[TrajectoryPoint]
     media_unavailable_reason: str | None
+    source_width_px: Annotated[
+        SourceWidthPx | None,
+        Field(description="trajectory 픽셀 기준 원본 크기. 재생할 영상이 없으면 null."),
+    ]
+    source_height_px: Annotated[
+        SourceHeightPx | None,
+        Field(description="trajectory 픽셀 기준 원본 크기. 재생할 영상이 없으면 null."),
+    ]
 
 
 class AreaLevel(BaseModel):
@@ -1457,20 +1496,6 @@ class AreaLevel(BaseModel):
     label: str
     geometry: AreaGeometry | None
     max_travel_time_s: Annotated[float, Field(ge=0.0)]
-
-
-class AreaLevelFade(BaseModel):
-    """
-    단계 경계를 옅어지게 그리기 위한 띠 조각(그리기 전용). level 단계 바깥에 붙고, step이 클수록 바깥이라 더 옅게 칠한다.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    level: Annotated[int, Field(ge=1, le=2)]
-    step: Annotated[int, Field(ge=1)]
-    steps: Annotated[int, Field(ge=1)]
-    geometry: AreaGeometry
 
 
 class HazardOverlap(BaseModel):
@@ -2438,6 +2463,20 @@ class AreaAbsentCamera(BaseModel):
     name: str
 
 
+class AreaLevelFade(BaseModel):
+    """
+    단계 경계를 옅어지게 그리기 위한 띠 조각(그리기 전용). level 단계 바깥에 붙고, step이 클수록 바깥이라 더 옅게 칠한다.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    level: Annotated[int, Field(ge=1, le=2)]
+    step: Annotated[int, Field(ge=1)]
+    steps: Annotated[int, Field(ge=1)]
+    geometry: AreaGeometry
+
+
 class Case(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -2553,11 +2592,11 @@ class SearchArea(BaseModel):
         ),
     ]
     level_fades: Annotated[
-        list[AreaLevelFade],
+        list[AreaLevelFade] | None,
         Field(
             description="높음→중간, 중간→낮음 경계를 자연스럽게 옅어지게 그리기 위한 띠 조각(그리기 전용). 없으면 빈 배열."
         ),
-    ] = []
+    ] = None
 
 
 class Camera(BaseModel):

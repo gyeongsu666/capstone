@@ -473,6 +473,14 @@ class WatchAlert(Base):
     stream_track_no: Mapped[int | None] = mapped_column(Integer)
     source_video_id: Mapped[int | None] = mapped_column(ForeignKey("videos.id", ondelete="SET NULL"))
     source_offset_s: Mapped[float | None] = mapped_column(Float(24))
+    # 출현 앞뒤 영상. clip_started_at만 있고 clip_path가 없으면 감시 워커가 만드는 중
+    clip_started_at: Mapped[datetime | None] = ts(nullable=True)
+    clip_path: Mapped[str | None] = mapped_column(Text)
+    clip_duration_s: Mapped[float | None] = mapped_column(Float(24))
+    clip_width: Mapped[int | None] = mapped_column(Integer)
+    clip_height: Mapped[int | None] = mapped_column(Integer)
+    # [[영상 안 초, x, y, w, h(원본 픽셀)], ...]
+    clip_trajectory: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     reviewed_at: Mapped[datetime | None] = ts(nullable=True)
     version: Mapped[int] = version_col()
