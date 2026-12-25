@@ -2,7 +2,8 @@
 
 DB에는 MEDIA_ROOT 기준 상대 경로만 저장한다(서버를 옮겨도 경로가 깨지지 않게).
 폴더: videos/<video_id>/source.<ext>, videos/<video_id>/playback.mp4, tracklets/<video_id>/...,
-      queries/<case_id>/<query_version>.<ext>, alerts/<case_id>/<무작위>.jpg(스냅샷)·.mp4(출현 앞뒤 영상)
+      queries/<case_id>/<query_version>.<ext>, alerts/<case_id>/<무작위>.jpg(스냅샷)·.mp4(출현 앞뒤 영상),
+      exports/<case_id>/<task_id>.zip(내려받기, 한 시간 뒤 정리)
 """
 import hashlib
 import json

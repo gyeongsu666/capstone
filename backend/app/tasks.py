@@ -42,3 +42,10 @@ def recalculate_walk(task_id: str, node_ids: list[int] | None = None, edge_ids: 
     from app.walk_worker import run_walk_recalculation
 
     return run_walk_recalculation(task_id, node_ids, edge_ids, include_manual)
+
+
+@celery_app.task(name="left.case.export", acks_late=True)
+def export_case(task_id: str, case_id: int) -> dict:
+    from app.export_worker import run_case_export
+
+    return run_case_export(task_id, case_id)

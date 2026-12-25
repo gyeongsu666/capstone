@@ -16,6 +16,7 @@ TASK_NAMES = {
     "query_embedding": ("left.query.embed", "default"),
     "candidate_search": ("left.search.run", "default"),
     "walk_graph_recalculation": ("left.walk.recalculate", "default"),
+    "case_export": ("left.case.export", "default"),
 }
 
 

@@ -673,6 +673,7 @@ class Task(BaseModel):
         "query_embedding",
         "candidate_search",
         "walk_graph_recalculation",
+        "case_export",
     ]
     case_id: CaseId | None
     video_id: VideoId | None

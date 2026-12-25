@@ -43,6 +43,7 @@ LATER_CONSTRAINTS = {"cases_watch_threshold_check"}  # 0007_watch_threshold
 # 0001 이후 마이그레이션이 바꾼 CHECK. 0001 출력에는 바꾸기 전 모양을 쓴다(지금 모양 → 0001 모양)
 LATER_CHECKS = {
     "direction IN ('forward','backward','all')": "direction IN ('forward','backward')",  # 0004_search_all
+    "'video_analysis','query_embedding','candidate_search','walk_graph_recalculation','case_export'": "'video_analysis','query_embedding','candidate_search','walk_graph_recalculation'",  # 0009_case_export
 }
 
 

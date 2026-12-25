@@ -383,7 +383,13 @@ def get_route(case_id: int, auth: AuthContext = Depends(require_user), db: Sessi
     case = load_case(db, auth, case_id)
     decisions = active_route_decisions(db, case.id)
     nodes = _camera_nodes(db, {d.camera_id for d in decisions})
-    scenes = [_route_scene(db, d, nodes) for d in decisions]
+    return dump(S.ConfirmedRoute, {"case_id": case.id, "case_version": case.version,
+                                   "scenes": [_route_scene(db, d, nodes) for d in decisions],
+                                   "segments": route_segments(db, case, decisions), "calculated_at": utcnow()})
+
+
+def route_segments(db: Session, case: Case, decisions: list[Decision]) -> list[dict]:
+    """이웃한 확정 장면 사이의 도보 최단 경로(추정)."""
     speed, _ = tc.walking_preset(db.get(SystemSettings, 1), case.person_type)
     graph = load_graph(db, case.id)
     segments = []
@@ -405,8 +411,7 @@ def get_route(case_id: int, auth: AuthContext = Depends(require_user), db: Sessi
         else:
             seg["reason_code"] = "ROUTE_UNKNOWN"
         segments.append(seg)
-    return dump(S.ConfirmedRoute, {"case_id": case.id, "case_version": case.version, "scenes": scenes,
-                                   "segments": segments, "calculated_at": utcnow()})
+    return segments
 
 
 @router.get("/api/cases/{case_id}/scenes/{scene_id}", response_model=S.CaseScene, tags=["동선·범위"], summary="장면 상세·강조/원본 대응 구간")

@@ -588,7 +588,7 @@ class Task(Base):
     updated_at: Mapped[datetime] = ts(default=True)
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('video_analysis','query_embedding','candidate_search','walk_graph_recalculation')",
+            "kind IN ('video_analysis','query_embedding','candidate_search','walk_graph_recalculation','case_export')",
             name="tasks_kind_check",
         ),
         CheckConstraint("status IN ('queued','running','done','failed')", name="tasks_status_check"),
