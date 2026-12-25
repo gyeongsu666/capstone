@@ -19,7 +19,7 @@ export function DemoReappearButton({ caseId, cameras }: { caseId: string; camera
   const lower = useSetWatchThreshold(caseId);
   const { data: watch } = useWatch(caseId);
   const ready = DEMO_REAPPEAR.every((r) =>
-    cameras.some((c) => c.name === r.cameraName && c.liveVideo),
+    cameras.some((c) => c.id === r.cameraId && c.liveVideo),
   );
   if (!isAdmin || !ready) return null;
 
@@ -34,7 +34,7 @@ export function DemoReappearButton({ caseId, cameras }: { caseId: string; camera
       .then(() => {
         const at = (s: number) => dayjs().add(s, 'second').format('HH:mm:ss');
         message.success(
-          `실시간 영상을 시작했어요. ${DEMO_REAPPEAR.map((r) => `${r.cameraName}번 ${at(r.afterPressS)}`).join(' → ')} 재등장 예정`,
+          `실시간 영상을 시작했어요. ${DEMO_REAPPEAR.map((r) => `${r.label} ${at(r.afterPressS)}`).join(' → ')} 재등장 예정`,
           6,
         );
       })
@@ -50,7 +50,7 @@ export function DemoReappearButton({ caseId, cameras }: { caseId: string; camera
       onClick={() =>
         modal.confirm({
           title: '재등장 시나리오를 시작할까요?',
-          content: `${DEMO_REAPPEAR.map((r) => `${r.cameraName}번은 ${r.afterPressS}초 뒤`).join(', ')}에 대상이 나타나게 실시간 영상을 맞춰요.`,
+          content: `${DEMO_REAPPEAR.map((r) => `${r.label}은 ${r.afterPressS}초 뒤`).join(', ')}에 대상이 나타나게 실시간 영상을 맞춰요.`,
           okText: '시작',
           cancelText: '취소',
           onOk: run,

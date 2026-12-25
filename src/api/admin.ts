@@ -146,11 +146,12 @@ export function useRescheduleLiveVideo() {
 /**
  * 시연 시나리오: 현재 위치 수색 화면의 "재등장 시작"을 누르면 이 카메라들의 실시간 영상에서
  * 대상이 누른 뒤 afterPressS초에 나타나도록 시작 시각을 맞춘다(appearAtS = 영상 안 등장 위치).
- * 목록에 없는 실시간 카메라(9·10·11_none)는 실시간 감시를 켤 때 시작해 "안 찍힘"을 보여 준다.
+ * 목록에 없는 실시간 카메라는 실시간 감시를 켤 때 시작해 "안 찍힘"을 보여 준다.
+ * 카메라 이름은 관리 화면에서 바뀔 수 있어 지도 노드 ID로 찾는다(label은 안내 문구용).
  */
 export const DEMO_REAPPEAR = [
-  { cameraName: '7', appearAtS: 70, afterPressS: 15 },
-  { cameraName: '6', appearAtS: 47, afterPressS: 40 },
+  { cameraId: '2', label: '공대 4호관', appearAtS: 70, afterPressS: 15 },
+  { cameraId: '5', label: '공대 4호관 우측', appearAtS: 47, afterPressS: 40 },
 ] as const;
 
 /** 재등장 시작을 누르면 사건 유사도 기준을 이 값까지 낮춘다(실시간 영상은 녹화보다 점수가 낮게 나와서) */
@@ -159,7 +160,7 @@ export const DEMO_REAPPEAR_THRESHOLD = 0.4;
 /** 시연 시각 맞추기 때 실시간 영상을 미뤄 두는 시간(감시·버튼 전에 재생되지 않게) */
 const PARK_S = 24 * 3600;
 
-const reappearOf = (c: CameraView) => DEMO_REAPPEAR.find((r) => r.cameraName === c.name);
+const reappearOf = (c: CameraView) => DEMO_REAPPEAR.find((r) => r.cameraId === c.id);
 
 /**
  * 시연용 실시간 영상 시작 시각을 한꺼번에 바꾼다(카메라마다 PATCH live-video).
