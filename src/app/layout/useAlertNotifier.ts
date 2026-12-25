@@ -28,7 +28,7 @@ export function useAlertNotifier() {
           showBrowserNotification(
             '실시간 출현 알림',
             '실종자로 보이는 사람이 나타났어요. 눌러서 확인하세요.',
-            () => navigate(`/cases/${caseId}/search-area`),
+            () => navigate(`/cases/${caseId}/tracking`),
           );
           break;
         }

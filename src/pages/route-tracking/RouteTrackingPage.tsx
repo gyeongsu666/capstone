@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, App, Button, Card, Progress, Segmented, Spin, Tabs } from 'antd';
+import { useParams } from 'react-router-dom';
+import { Alert, App, Button, Card, Progress, Spin, Tabs } from 'antd';
 import { AimOutlined, CameraOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons';
 import { useCaseView } from '@/api/cases';
 import { queryKeys } from '@/api/queryKeys';
@@ -39,25 +39,23 @@ import { PersonPickerModal } from '@/pages/route-tracking/PersonPickerModal';
 import { QueryBar } from '@/pages/route-tracking/QueryBar';
 import { SearchProgress } from '@/pages/route-tracking/SearchProgress';
 import { TimelineTab } from '@/pages/route-tracking/TimelineTab';
-import { TrackingMap } from '@/pages/route-tracking/TrackingMap';
-import { useTrackingStore, type TrackingMode } from '@/stores/tracking';
+import { AreaSection } from '@/pages/search-area/AreaSection';
+import { useTrackingStore } from '@/stores/tracking';
 import { useUndoToastStore } from '@/stores/undoToast';
-import { PANEL_WIDTH } from '@/theme';
 import { formatElapsedSince, formatTime } from '@/utils/format';
 import { useNow } from '@/utils/useNow';
 
-/** 마지막 후보 검색 결과(화면 위 안내와 "새 후보" 표시) */
+/** 마지막 후보 검색에서 새로 나온 후보("새 후보" 표시) */
 interface SearchResult {
   caseId: string;
-  at: string;
-  total: number;
   newIds: string[];
-  cameraCount: number | null;
-  anchorLabel: string | null;
 }
 
 const VERDICT_TEXT: Record<VerdictView, string> = { yes: '확정함', no: '제외함', hold: '보류함' };
-const BOTTOM_HEIGHT = 230;
+/** 왼쪽 확인 칸·대기열 너비, 아래 타임라인 높이. 남는 자리는 모두 지도가 쓴다 */
+const CONFIRM_WIDTH = 230;
+const QUEUE_WIDTH = 140;
+const BOTTOM_HEIGHT = 170;
 
 function Center({ children }: { children: ReactNode }) {
   return (
@@ -65,6 +63,7 @@ function Center({ children }: { children: ReactNode }) {
       style={{
         height: '100%',
         display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr)',
         placeItems: 'center',
         background: '#fff',
         borderRadius: 8,
@@ -79,13 +78,12 @@ function Center({ children }: { children: ReactNode }) {
 const ALL_TIMES_LABEL = '모든 카메라·모든 시간(시각 순)';
 
 /**
- * 동선 추적: 후보 검색 · 장면 확인 · 경로 확인을 한 화면에서.
- * 질의 바 → 검토/지도 전환(확인 영역 · 미니맵 · 대기열) → 아래 탭(타임라인 | 결정 기록)
+ * 사건 수색: 후보 확인과 현재 위치 수색을 한 화면에서.
+ * 질의 바 → 확인 영역 · 대기열 · 지도 · 실시간 감시 → 아래 탭(타임라인 | 결정 기록)
  * 후보는 검색(search_id) 단위다. 기준·조건·확정이 바뀌면 검색이 낡아(stale) 다시 검색해야 판단할 수 있다.
  */
 export function RouteTrackingPage() {
   const { caseId = '' } = useParams<{ caseId: string }>();
-  const navigate = useNavigate();
   const { message } = App.useApp();
   const now = useNow();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -122,7 +120,6 @@ export function RouteTrackingPage() {
   useEffect(() => {
     if (queue) queueRef.current = queue;
   }, [queue]);
-  const anchorLabelRef = useRef<string | null>(null);
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
 
   const searchRunning = search?.status === 'pending' || search?.status === 'running';
@@ -142,17 +139,7 @@ export function RouteTrackingPage() {
       });
       const after = toQueue(raw.search, raw.items).items;
       const newIds = after.filter((c) => !before.has(c.id)).map((c) => c.id);
-      setSearchResult({
-        caseId,
-        at: new Date().toISOString(),
-        total: after.length,
-        newIds,
-        cameraCount: Number(t.result?.searched_camera_count ?? 0) || null,
-        anchorLabel:
-          useTrackingStore.getState().searchDirection[searchId] === 'all'
-            ? ALL_TIMES_LABEL
-            : anchorLabelRef.current,
-      });
+      setSearchResult({ caseId, newIds });
       message.success(
         `검색이 끝났어요. 후보 ${after.length}개${newIds.length ? ` · 새 후보 ${newIds.length}개` : ' · 새 후보 없음'}`,
       );
@@ -163,8 +150,6 @@ export function RouteTrackingPage() {
     else message.error(t.error ?? '사진에서 사람을 찾지 못했어요. 다른 사진을 올려 주세요.');
   });
 
-  const mode = useTrackingStore((s) => s.mode);
-  const setMode = useTrackingStore((s) => s.setMode);
   const selectedId = useTrackingStore((s) => s.selectedCandidateId);
   const select = useTrackingStore((s) => s.select);
   const focused = useTrackingStore((s) => s.focused);
@@ -189,9 +174,6 @@ export function RouteTrackingPage() {
   const anchorLabel = lastConfirmed
     ? `${lastConfirmed.scene.cameraCode} ${formatTime(lastConfirmed.scene.startAt)} 이후`
     : ALL_TIMES_LABEL;
-  useEffect(() => {
-    anchorLabelRef.current = anchorLabel;
-  }, [anchorLabel]);
   const result = searchResult?.caseId === caseId ? searchResult : null;
   // 지금 보는 검색이 이 화면에서 시작한 모든 시간대 검색인지(새로 고치면 모른다 → 기준 문구로 돌아감)
   const viewingAll = !!searchId && searchDirection[searchId] === 'all';
@@ -314,7 +296,7 @@ export function RouteTrackingPage() {
 
   // ---------- 가운데(확인 영역 자리) ----------
 
-  const centerContent = (compact: boolean): ReactNode => {
+  const centerContent = (): ReactNode => {
     if (!query || (searchDone && queueLoading)) {
       return (
         <Center>
@@ -345,7 +327,7 @@ export function RouteTrackingPage() {
     if (embedTask && query.status !== 'ready') {
       return (
         <Center>
-          <div style={{ width: 280, textAlign: 'center' }}>
+          <div style={{ width: 190, textAlign: 'center' }}>
             <div style={{ marginBottom: 8 }}>기준 사진에서 특징을 뽑고 있어요</div>
             <Progress percent={embedTask.progress} status="active" />
           </div>
@@ -364,28 +346,25 @@ export function RouteTrackingPage() {
     }
     if (current) {
       return (
-        <div style={{ height: '100%', overflowY: 'auto' }}>
-          <ConfirmArea
-            candidate={current}
-            onDecide={onDecide}
-            pending={decide.isPending ? (decide.variables?.verdict ?? null) : null}
-            decidedBy={
-              otherDecision
-                ? { name: otherDecision.decidedByName, verdict: otherDecision.verdict }
-                : null
-            }
-            readOnly={readOnly || stale}
-            readOnlyReason={
-              readOnly
-                ? undefined
-                : '검색 결과가 낡아 판단할 수 없어요. 위의 "다시 검색"을 눌러 주세요.'
-            }
-            remaining={items.filter((c) => c.status !== 'held').length}
-            compact={compact}
-          />
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <ConfirmArea
+              candidate={current}
+              onDecide={onDecide}
+              pending={decide.isPending ? (decide.variables?.verdict ?? null) : null}
+              decidedBy={
+                otherDecision
+                  ? { name: otherDecision.decidedByName, verdict: otherDecision.verdict }
+                  : null
+              }
+              readOnly={readOnly || stale}
+              readOnlyReason={readOnly ? undefined : '다시 검색해야 판단할 수 있어요.'}
+            />
+          </div>
           {otherDecision && (
-            <div style={{ textAlign: 'right', marginTop: 8 }}>
+            <div style={{ marginTop: 8 }}>
               <Button
+                block
                 type="primary"
                 onClick={() => {
                   setFocused(null);
@@ -431,9 +410,7 @@ export function RouteTrackingPage() {
       <Center>
         <EmptyState
           icon={<AimOutlined />}
-          message="더 이상 후보가 없어요. 현재 위치 수색으로 넘어가세요"
-          actionLabel="현재 위치 수색"
-          onAction={() => navigate(`/cases/${caseId}/search-area`)}
+          message="후보를 모두 확인했어요. 실시간 감시로 현재 위치를 찾아요"
         />
       </Center>
     );
@@ -442,17 +419,7 @@ export function RouteTrackingPage() {
   const queuePanel = (
     <Card
       size="small"
-      title={
-        <span>
-          후보 대기열{' '}
-          <span
-            className="num"
-            style={{ fontWeight: 400, fontSize: 12, color: 'rgba(0,0,0,0.55)' }}
-          >
-            {viewingAll ? ALL_TIMES_LABEL : lastConfirmed ? `${anchorLabel} · 도보 가능` : ''}
-          </span>
-        </span>
-      }
+      title={<span title={viewingAll ? ALL_TIMES_LABEL : anchorLabel}>대기열 {items.length}</span>}
       style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
       styles={{ body: { padding: 0, overflowY: 'auto', flex: 1 } }}
     >
@@ -466,8 +433,8 @@ export function RouteTrackingPage() {
           dimmed={searching || stale}
         />
       ) : (
-        <div style={{ padding: 16, fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
-          {searching ? '검색이 끝나면 후보가 나와요.' : '대기 중인 후보가 없어요.'}
+        <div style={{ padding: 8, fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+          {searching ? '검색 중' : '없음'}
         </div>
       )}
     </Card>
@@ -481,25 +448,13 @@ export function RouteTrackingPage() {
   return (
     <>
       <PageHeader
-        title="동선 추적"
+        title="사건 수색"
         summary={
           caseView
             ? `확정 ${caseView.confirmedCount} · 확인 대기 ${caseView.pendingCount ?? '—'}${lastSeen}`
             : undefined
         }
-        extra={
-          <>
-            {route && route.scenes.length > 0 && (
-              <Button
-                icon={<AimOutlined />}
-                onClick={() => navigate(`/cases/${caseId}/search-area`)}
-              >
-                현재 위치 수색
-              </Button>
-            )}
-            <CaseManageMenu caseId={caseId} />
-          </>
-        }
+        extra={<CaseManageMenu caseId={caseId} />}
       />
       {query && (
         <QueryBar
@@ -545,7 +500,7 @@ export function RouteTrackingPage() {
           minHeight: 0,
           display: 'flex',
           flexDirection: 'column',
-          padding: '12px 16px 16px',
+          padding: 8,
         }}
       >
         {stale && !searching && !readOnly && (
@@ -579,125 +534,56 @@ export function RouteTrackingPage() {
             }
           />
         )}
-        {result && !searching && !stale && (
-          <Alert
-            type="info"
-            showIcon
-            closable
-            onClose={() => setSearchResult(null)}
-            style={{ marginBottom: 8 }}
-            message={
-              <span className="num">
-                {formatTime(result.at)} 검색 완료 · {result.anchorLabel}
-                {result.cameraCount && result.anchorLabel !== ALL_TIMES_LABEL
-                  ? ` 도보로 갈 수 있는 카메라 ${result.cameraCount}대에서`
-                  : ''}{' '}
-                후보 <b>{result.total}개</b>를 찾았어요 ·{' '}
-                {result.newIds.length ? (
-                  <b>새 후보 {result.newIds.length}개</b>
-                ) : (
-                  '새 후보 없음(이전 검색과 같아요)'
-                )}
-              </span>
-            }
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
+          <div style={{ width: CONFIRM_WIDTH, flex: 'none' }}>{centerContent()}</div>
+          <div style={{ width: QUEUE_WIDTH, flex: 'none', display: 'flex' }}>{queuePanel}</div>
+          <AreaSection
+            key={caseId}
+            caseId={caseId}
+            pending={current && !current.outOfFilter ? current : null}
+            activeCameraId={current?.scene.cameraId ?? null}
+            autoWatch={!!lastConfirmed && searchDone && !stale && !!queue && items.length === 0}
           />
-        )}
-        <Segmented<TrackingMode>
-          value={mode}
-          onChange={setMode}
-          options={[
-            { label: '검토', value: 'review' },
-            { label: '지도', value: 'map' },
-          ]}
-          style={{ alignSelf: 'flex-start', marginBottom: 8 }}
-        />
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 16 }}>
-          {/* 왼쪽: 검토·지도 + 타임라인/결정 기록. 오른쪽 후보 대기열은 화면 아래까지 늘어난다 */}
-          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ flex: 1, minHeight: 0, borderRadius: 8, overflow: 'hidden' }}>
-              {mode === 'review' ? (
-                centerContent(false)
-              ) : (
-                <TrackingMap
-                  caseId={caseId}
-                  route={route}
-                  pending={current && !current.outOfFilter ? current : null}
-                  activeCameraId={current?.scene.cameraId ?? null}
-                />
-              )}
-            </div>
-            <div style={{ height: BOTTOM_HEIGHT - 28, flex: 'none' }}>
-              <Card
-                size="small"
-                style={{ height: '100%' }}
-                styles={{ body: { paddingTop: 0, height: '100%', overflow: 'hidden' } }}
-              >
-                <Tabs
-                  size="small"
-                  items={[
-                    {
-                      key: 'timeline',
-                      label: '타임라인',
-                      children: (
-                        <div style={{ height: BOTTOM_HEIGHT - 90, overflow: 'auto' }}>
-                          <TimelineTab
-                            caseId={caseId}
-                            route={route}
-                            pending={!stale && current && !current.outOfFilter ? current : null}
-                          />
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'decisions',
-                      label: `결정 기록 ${decisions.length ? decisions.length : ''}`,
-                      children: (
-                        <div style={{ height: BOTTOM_HEIGHT - 90, overflow: 'auto' }}>
-                          <DecisionLog
-                            decisions={decisions}
-                            onRevert={onRevert}
-                            revertingId={
-                              revert.isPending ? (revert.variables?.decisionId ?? null) : null
-                            }
-                            readOnly={readOnly}
-                            loading={decisionsLoading}
-                          />
-                        </div>
-                      ),
-                    },
-                  ]}
-                />
-              </Card>
-            </div>
-          </div>
-          <aside
-            style={{
-              width: PANEL_WIDTH,
-              flex: 'none',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-              minHeight: 0,
-            }}
-          >
-            {mode === 'review' ? (
-              <Card size="small" styles={{ body: { padding: 0, height: 190 } }}>
-                <TrackingMap
-                  caseId={caseId}
-                  route={route}
-                  pending={current && !current.outOfFilter ? current : null}
-                  activeCameraId={current?.scene.cameraId ?? null}
-                  mini
-                />
-              </Card>
-            ) : (
-              <div style={{ maxHeight: '60%', overflowY: 'auto', flex: 'none' }}>
-                {centerContent(true)}
-              </div>
-            )}
-            {queuePanel}
-          </aside>
         </div>
+        <Card
+          size="small"
+          style={{ height: BOTTOM_HEIGHT, flex: 'none', marginTop: 8 }}
+          styles={{ body: { paddingTop: 0, height: '100%', overflow: 'hidden' } }}
+        >
+          <Tabs
+            size="small"
+            items={[
+              {
+                key: 'timeline',
+                label: '타임라인',
+                children: (
+                  <div style={{ height: BOTTOM_HEIGHT - 58, overflow: 'auto' }}>
+                    <TimelineTab
+                      caseId={caseId}
+                      route={route}
+                      pending={!stale && current && !current.outOfFilter ? current : null}
+                    />
+                  </div>
+                ),
+              },
+              {
+                key: 'decisions',
+                label: `결정 기록 ${decisions.length ? decisions.length : ''}`,
+                children: (
+                  <div style={{ height: BOTTOM_HEIGHT - 58, overflow: 'auto' }}>
+                    <DecisionLog
+                      decisions={decisions}
+                      onRevert={onRevert}
+                      revertingId={revert.isPending ? (revert.variables?.decisionId ?? null) : null}
+                      readOnly={readOnly}
+                      loading={decisionsLoading}
+                    />
+                  </div>
+                ),
+              },
+            ]}
+          />
+        </Card>
       </div>
     </>
   );

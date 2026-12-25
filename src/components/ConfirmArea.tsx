@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Tag } from 'antd';
-import { CheckOutlined, CloseOutlined, PauseOutlined } from '@ant-design/icons';
+import { Alert, Button, Popover, Tag } from 'antd';
+import { CheckOutlined, CloseOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { useSceneDetail } from '@/api/tracking';
 import type { CandidateView, VerdictView } from '@/api/view';
-import { ReasonList } from '@/components/ReasonList';
+import { ReasonItem, ReasonList } from '@/components/ReasonList';
 import { ClipPlayer, VideoPlayerModal } from '@/components/VideoPlayer';
 import { statusColor } from '@/theme';
 import { formatSimilarity, formatTime } from '@/utils/format';
@@ -25,10 +25,6 @@ interface ConfirmAreaProps {
   readOnly?: boolean;
   /** 판단할 수 없는 이유(기본: 종료된 사건) */
   readOnlyReason?: string;
-  /** 남은 확인 개수 */
-  remaining?: number;
-  /** 지도 모드에서 작게 */
-  compact?: boolean;
   /** 단축키 Y / N (화면에 확인 영역이 하나일 때만 켠다) */
   shortcuts?: boolean;
 }
@@ -37,7 +33,10 @@ const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement &&
   (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
-/** 확인 영역: 후보 인물 썸네일(왼쪽) ↔ 후보 장면 앞뒤 5초 영상(오른쪽), 근거, 예/아니오/보류. 기준 사진은 위쪽 기준 대상 줄에 있다 */
+/**
+ * 확인 영역(좁은 칸): 후보 인물 사진, 카메라·시각·유사도, 예/아니요/보류.
+ * 영상은 버튼에 마우스를 올리면 근거와 함께 옆에 뜨고, 누르면 크게 본다.
+ */
 export function ConfirmArea({
   candidate: c,
   onDecide,
@@ -45,8 +44,6 @@ export function ConfirmArea({
   decidedBy = null,
   readOnly = false,
   readOnlyReason = '종료된 사건이라 판단할 수 없어요.',
-  remaining,
-  compact = false,
   shortcuts = true,
 }: ConfirmAreaProps) {
   const canDecide = !decidedBy && !readOnly && !pending;
@@ -63,139 +60,150 @@ export function ConfirmArea({
     return () => window.removeEventListener('keydown', onKey);
   }, [shortcuts, canDecide, onDecide]);
 
-  const hasOverlap = c.reasons.some((r) => r.kind === 'overlap');
-  const imgWidth = compact ? 96 : 200;
   // 후보 장면: 대기열 응답에는 재생 주소가 없어 장면 상세(재생 주소·박스)를 받는다
   const { data: detail, isLoading: detailLoading } = useSceneDetail(c.scene.id);
+  const [preview, setPreview] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const hasOverlap = c.reasons.some((r) => r.kind === 'overlap');
+
+  // 판단을 뒤집을 만한 근거만 바로 보이고, 나머지는 영상과 함께 본다
+  const against = c.reasons.filter(
+    (r) => r.kind === 'time_short' || r.kind === 'direction_mismatch',
+  );
+
+  const expand = () => {
+    setPreview(false);
+    setExpanded(true);
+  };
 
   return (
     <section
       aria-label="확인 요청"
-      style={{ background: '#fff', borderRadius: 8, padding: compact ? 12 : 20 }}
+      style={{
+        height: '100%',
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        background: '#fff',
+        borderRadius: 8,
+        padding: 12,
+        overflowY: 'auto',
+      }}
     >
-      <header style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>확인 요청</h2>
-        {c.isQueryScene && <Tag color="blue">기준 장면</Tag>}
-        {hasOverlap && <Tag color="orange">사람 겹침</Tag>}
-        {c.outOfFilter && <Tag color="orange">필터 밖</Tag>}
-        {c.status === 'needs_recheck' && <Tag color="orange">재확인 필요</Tag>}
-        <span style={{ flex: 1 }} />
-        {remaining !== undefined && (
-          <span className="num" style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
-            남은 확인 {remaining}개
-          </span>
-        )}
-      </header>
-
-      <div style={{ display: 'flex', gap: compact ? 12 : 20, alignItems: 'flex-start' }}>
-        <figure style={{ margin: 0, width: imgWidth, flex: 'none', textAlign: 'center' }}>
-          <img
-            src={c.scene.thumbnailUrl}
-            alt="후보 인물"
-            style={{
-              width: '100%',
-              aspectRatio: '4 / 5',
-              objectFit: 'cover',
-              // 사람 박스는 세로로 길어 가운데 맞춤이면 머리가 잘린다: 위쪽(얼굴)부터 보이게
-              objectPosition: 'center top',
-              borderRadius: 6,
-              display: 'block',
-            }}
-          />
-          <figcaption style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 4 }}>
-            후보 인물
-          </figcaption>
-        </figure>
-        <figure
-          // 영상은 가로로 길어서 사진보다 넓게, 화면이 좁으면 줄어든다(근거 칸 최소 너비 유지)
+      <div style={{ position: 'relative', flex: '1 1 0', minHeight: 120 }}>
+        <img
+          src={c.scene.thumbnailUrl}
+          alt="후보 인물"
           style={{
-            margin: 0,
-            flex: '1 1 0',
-            minWidth: compact ? 96 : 160,
-            maxWidth: compact ? 200 : 380,
-            textAlign: 'center',
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            background: '#1f2937',
+            borderRadius: 6,
           }}
+        />
+        <Popover
+          open={preview}
+          onOpenChange={setPreview}
+          trigger={['hover', 'focus']}
+          placement="right"
+          destroyOnHidden
+          content={
+            <div style={{ width: 480 }}>
+              <ClipPlayer
+                scene={detail?.scene ?? c.scene}
+                track={detail?.track}
+                loading={detailLoading}
+              />
+              <div style={{ marginTop: 8 }}>
+                <ReasonList reasons={c.reasons} max={3} inline />
+              </div>
+            </div>
+          }
         >
-          <ClipPlayer
-            scene={detail?.scene ?? c.scene}
-            track={detail?.track}
-            loading={detailLoading}
-            onExpand={detail?.scene.videoUrl ? () => setExpanded(true) : undefined}
-          />
-          <figcaption className="num" style={{ fontSize: 12, marginTop: 4, fontWeight: 600 }}>
-            {c.scene.cameraCode} {formatTime(c.scene.startAt)}
-          </figcaption>
-        </figure>
-        <div style={{ flex: '1 1 0', minWidth: compact ? 100 : 150 }}>
-          <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>유사도</div>
-          <div
-            className="num"
-            style={{ fontSize: compact ? 18 : 20, fontWeight: 700, marginBottom: 8 }}
+          <Button
+            size="small"
+            icon={<PlayCircleOutlined />}
+            onClick={expand}
+            style={{ position: 'absolute', right: 6, bottom: 6 }}
           >
-            {formatSimilarity(c.similarity)}
-          </div>
-          <ReasonList reasons={c.reasons} max={3} size={compact ? 12 : 14} />
-        </div>
+            영상
+          </Button>
+        </Popover>
       </div>
 
-      <div style={{ marginTop: compact ? 12 : 20 }}>
+      <div style={{ flex: 'none' }}>
+        <div className="num" style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontWeight: 600, flex: 1, minWidth: 0 }}>
+            {c.scene.cameraCode} {formatTime(c.scene.startAt)}
+          </span>
+          <span title="유사도" style={{ fontSize: 20, fontWeight: 700 }}>
+            {formatSimilarity(c.similarity)}
+          </span>
+        </div>
+        {(c.isQueryScene || hasOverlap || c.outOfFilter || c.status === 'needs_recheck') && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+            {c.isQueryScene && <Tag color="blue">기준 장면</Tag>}
+            {hasOverlap && <Tag color="orange">사람 겹침</Tag>}
+            {c.outOfFilter && <Tag color="orange">필터 밖</Tag>}
+            {c.status === 'needs_recheck' && <Tag color="orange">재확인 필요</Tag>}
+          </div>
+        )}
+        {against.map((r) => (
+          <div key={r.kind}>
+            <ReasonItem reason={r} />
+          </div>
+        ))}
+      </div>
+
+      <div style={{ flex: 'none' }}>
         {decidedBy ? (
           <Alert
             type="info"
             showIcon
             message={`${decidedBy.name}님이 ${verdictDone[decidedBy.verdict]}`}
-            description={
-              compact ? undefined : '결정 기록 탭에서 확인하고 필요하면 번복할 수 있어요.'
-            }
           />
         ) : readOnly ? (
           <Alert type="warning" showIcon message={readOnlyReason} />
         ) : (
-          <>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Button
-                type="primary"
-                size={compact ? 'middle' : 'large'}
-                icon={<CheckOutlined />}
-                loading={pending === 'yes'}
-                disabled={!!pending && pending !== 'yes'}
-                onClick={() => onDecide('yes')}
-                style={{
-                  flex: 2,
-                  background: statusColor.confirmed,
-                  borderColor: statusColor.confirmed,
-                }}
-              >
-                예, 맞아요
-              </Button>
-              <Button
-                size={compact ? 'middle' : 'large'}
-                icon={<CloseOutlined />}
-                loading={pending === 'no'}
-                disabled={!!pending && pending !== 'no'}
-                onClick={() => onDecide('no')}
-                style={{ flex: 2 }}
-              >
-                아니요
-              </Button>
-              <Button
-                size={compact ? 'middle' : 'large'}
-                icon={<PauseOutlined />}
-                loading={pending === 'hold'}
-                disabled={!!pending && pending !== 'hold'}
-                onClick={() => onDecide('hold')}
-                style={{ flex: 1 }}
-              >
-                보류
-              </Button>
-            </div>
-            {shortcuts && (
-              <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', marginTop: 8 }}>
-                단축키 <kbd>Y</kbd> 예 · <kbd>N</kbd> 아니요 · 보류하면 대기열 맨 뒤로 가요
-              </div>
-            )}
-          </>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+            <Button
+              type="primary"
+              size="large"
+              icon={<CheckOutlined />}
+              title="단축키 Y"
+              loading={pending === 'yes'}
+              disabled={!!pending && pending !== 'yes'}
+              onClick={() => onDecide('yes')}
+              style={{
+                gridColumn: '1 / -1',
+                background: statusColor.confirmed,
+                borderColor: statusColor.confirmed,
+              }}
+            >
+              맞아요
+            </Button>
+            <Button
+              icon={<CloseOutlined />}
+              title="단축키 N"
+              loading={pending === 'no'}
+              disabled={!!pending && pending !== 'no'}
+              onClick={() => onDecide('no')}
+            >
+              아니요
+            </Button>
+            <Button
+              title="대기열 맨 뒤로 보내기"
+              loading={pending === 'hold'}
+              disabled={!!pending && pending !== 'hold'}
+              onClick={() => onDecide('hold')}
+            >
+              보류
+            </Button>
+          </div>
         )}
       </div>
       <VideoPlayerModal

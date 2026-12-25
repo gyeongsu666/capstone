@@ -18,9 +18,7 @@ export function DemoReappearButton({ caseId, cameras }: { caseId: string; camera
   const schedule = useScheduleDemoLive();
   const lower = useSetWatchThreshold(caseId);
   const { data: watch } = useWatch(caseId);
-  const ready = DEMO_REAPPEAR.every((r) =>
-    cameras.some((c) => c.id === r.cameraId && c.liveVideo),
-  );
+  const ready = DEMO_REAPPEAR.every((r) => cameras.some((c) => c.id === r.cameraId && c.liveVideo));
   if (!isAdmin || !ready) return null;
 
   // 기준 낮추기와 영상 시각 맞추기를 함께 보낸다(감시 워커는 5초 안에 둘 다 다시 읽는다)

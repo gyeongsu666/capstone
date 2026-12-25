@@ -127,6 +127,8 @@ function toWatchState(caseId: string): S['WatchState'] {
         }))
       : [],
     updated_at: w.started_at ? iso(w.started_at) : now,
+    similarity_threshold: db.state.queries[caseId]?.threshold ?? 0.6,
+    similarity_threshold_custom: false,
   };
 }
 

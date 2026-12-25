@@ -11,7 +11,7 @@ export const SIDER_WIDTH = 220;
 export const SIDER_COLLAPSED_WIDTH = 64;
 export const PANEL_WIDTH = 360;
 /** 이보다 좁으면 사이드바를 아이콘만 보이게 접는다 */
-export const COLLAPSE_BREAKPOINT = 1280;
+export const COLLAPSE_BREAKPOINT = 1600;
 
 export const theme: ThemeConfig = {
   token: {

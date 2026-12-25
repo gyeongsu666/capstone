@@ -77,6 +77,7 @@ export function KakaoMap(props: KakaoMapProps) {
             position: 'absolute',
             top: 12,
             left: 12,
+            maxWidth: 'calc(100% - 24px)',
             zIndex: 10,
             display: 'flex',
             flexDirection: 'column',
@@ -116,6 +117,18 @@ function LoadedMap({
     map.setBounds(bounds, 40, 40, 40, 40);
     fittedKey.current = fitKey;
   }, [map, fitTo, fitKey]);
+
+  // 옆 칸을 접거나 펴서 지도 칸 크기가 바뀌면 다시 맞춘다(보던 중심은 유지)
+  useEffect(() => {
+    if (!map) return;
+    const ro = new ResizeObserver(() => {
+      const c = map.getCenter();
+      map.relayout();
+      map.setCenter(c);
+    });
+    ro.observe(map.getNode());
+    return () => ro.disconnect();
+  }, [map]);
 
   if (error) {
     return (

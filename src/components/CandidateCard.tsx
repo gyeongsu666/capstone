@@ -1,7 +1,4 @@
-import { Tooltip } from 'antd';
 import type { CandidateView } from '@/api/view';
-import { ReasonList } from '@/components/ReasonList';
-import { SceneStatusBadge } from '@/components/StatusBadge';
 import { PRIMARY, statusColor } from '@/theme';
 import { formatSimilarity, formatTime } from '@/utils/format';
 
@@ -14,11 +11,26 @@ interface CandidateCardProps {
   onClick?: () => void;
 }
 
-/** 후보 카드: 썸네일, 카메라·시각, 오른쪽 끝 유사도, 근거(아이콘 + 글자). 후보 대기열의 한 줄. */
+/** 후보 카드(좁은 대기열의 한 줄): 썸네일, 카메라, 시각, 유사도. 근거는 마우스를 올리면 보인다 */
 export function CandidateCard({ candidate: c, active, isNew, onClick }: CandidateCardProps) {
   const muted = c.belowThreshold || c.status === 'rejected';
+  // 한 줄에 표시는 하나만(급한 것부터)
+  const mark =
+    c.status === 'needs_recheck'
+      ? { text: '재확인 필요', color: statusColor.pending }
+      : c.status === 'held'
+        ? { text: '보류', color: statusColor.excluded }
+        : c.outOfFilter
+          ? { text: '필터 밖', color: statusColor.pending }
+          : isNew
+            ? { text: '새 후보', color: PRIMARY }
+            : null;
   return (
     <div
+      title={[
+        `${c.scene.cameraCode} ${formatTime(c.scene.startAt)}`,
+        ...c.reasons.map((r) => r.text),
+      ].join('\n')}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
       aria-current={active || undefined}
@@ -32,8 +44,8 @@ export function CandidateCard({ candidate: c, active, isNew, onClick }: Candidat
       style={{
         display: 'flex',
         alignItems: 'center',
-        gap: 10,
-        padding: '6px 12px',
+        gap: 6,
+        padding: '4px 8px',
         minHeight: 40,
         cursor: onClick ? 'pointer' : undefined,
         background: active ? '#e6f0ff' : undefined,
@@ -44,40 +56,29 @@ export function CandidateCard({ candidate: c, active, isNew, onClick }: Candidat
       <img
         src={c.scene.thumbnailUrl}
         alt=""
-        width={36}
-        height={45}
+        width={28}
+        height={35}
         style={{ borderRadius: 4, objectFit: 'cover', flex: 'none', opacity: muted ? 0.6 : 1 }}
       />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <span className="num" style={{ fontWeight: 600, fontSize: 14 }}>
-            {c.scene.cameraCode} {formatTime(c.scene.startAt)}
-          </span>
-          {c.isQueryScene && (
-            <Tooltip title="사건을 만들 때 직접 고른 장면이에요. 동선에 넣으려면 예를 누르세요">
-              <span style={{ fontSize: 12, color: PRIMARY, fontWeight: 600 }}>기준 장면</span>
-            </Tooltip>
-          )}
-          {isNew && <span style={{ fontSize: 12, color: PRIMARY, fontWeight: 600 }}>새 후보</span>}
-          {c.status !== 'pending' && <SceneStatusBadge status={c.status} small />}
-          {c.outOfFilter && (
-            <Tooltip title="도보 범위 밖이지만 유사도가 높아 올라온 후보예요">
-              <span style={{ fontSize: 12, color: statusColor.pending }}>필터 밖</span>
-            </Tooltip>
-          )}
+      <div className="num" style={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>
+        <div
+          style={{
+            fontSize: 12,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {c.scene.cameraCode}
         </div>
-        <ReasonList reasons={c.reasons} max={2} inline />
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+          <span>{formatTime(c.scene.startAt)}</span>
+          <b style={{ color: muted ? statusColor.excluded : active ? PRIMARY : undefined }}>
+            {formatSimilarity(c.similarity)}
+          </b>
+        </div>
+        {mark && <div style={{ fontSize: 12, color: mark.color }}>{mark.text}</div>}
       </div>
-      <span
-        className="num"
-        style={{
-          fontSize: 15,
-          fontWeight: 600,
-          color: muted ? statusColor.excluded : active ? PRIMARY : 'rgba(0,0,0,0.85)',
-        }}
-      >
-        {formatSimilarity(c.similarity)}
-      </span>
     </div>
   );
 }

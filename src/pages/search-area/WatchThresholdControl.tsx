@@ -42,12 +42,12 @@ export function WatchThresholdControl({
     });
 
   return (
-    <div style={{ marginBottom: 12 }}>
+    <div>
       <div style={{ display: 'flex', alignItems: 'center', fontSize: 13 }}>
-        <span style={{ fontWeight: 600 }}>출현 알림 기준</span>
-        <span className="num" style={{ marginLeft: 8 }}>
-          유사도 {formatSimilarity(value)} 이상
-        </span>
+        <span title="낮추면 놓치는 일은 줄지만 다른 사람 알림도 늘어요">알림 기준</span>
+        <b className="num" style={{ marginLeft: 8 }}>
+          {formatSimilarity(value)}
+        </b>
         {watch.thresholdCustom && !readOnly && (
           <Button
             type="link"
@@ -74,21 +74,6 @@ export function WatchThresholdControl({
         }}
         style={{ margin: '4px 6px 2px' }}
       />
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          fontSize: 12,
-          color: 'rgba(0,0,0,0.55)',
-          marginBottom: 6,
-        }}
-      >
-        <span>넓게 {formatSimilarity(MIN)}</span>
-        <span>엄격하게 {formatSimilarity(MAX)}</span>
-      </div>
-      <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
-        낮추면 놓치는 일은 줄지만 다른 사람 알림도 늘어요. 동선 추적 후보 기준은 그대로예요.
-      </div>
     </div>
   );
 }

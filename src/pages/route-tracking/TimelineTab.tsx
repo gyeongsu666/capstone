@@ -49,21 +49,12 @@ export function TimelineTab({
   return (
     <>
       <div
-        style={{ display: 'flex', alignItems: 'flex-start', padding: '8px 4px', overflowX: 'auto' }}
+        style={{ display: 'flex', alignItems: 'flex-start', padding: '0 4px', overflowX: 'auto' }}
       >
         {route.scenes.map((s, i) => (
           <Fragment key={s.candidateId}>
             {i > 0 && <Connector dashed={s.status !== 'confirmed'} />}
-            <SceneThumbnail
-              scene={s.scene}
-              status={s.status}
-              caption={
-                s.status === 'needs_recheck'
-                  ? `${s.order}. 재확인 필요`
-                  : `${s.order}. ${s.confirmedByName} 확정`
-              }
-              onClick={() => setPlaying(s.scene)}
-            />
+            <SceneThumbnail scene={s.scene} status={s.status} onClick={() => setPlaying(s.scene)} />
           </Fragment>
         ))}
         {pending && (
@@ -72,7 +63,6 @@ export function TimelineTab({
             <SceneThumbnail
               scene={pending.scene}
               status="pending"
-              caption="확인 대기"
               onClick={() => setPlaying(pending.scene)}
             />
           </>

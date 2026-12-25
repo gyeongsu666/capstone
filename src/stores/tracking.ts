@@ -1,11 +1,7 @@
 import { create } from 'zustand';
 import type { CandidateView } from '@/api/view';
 
-export type TrackingMode = 'review' | 'map';
-
 interface TrackingState {
-  /** 검토(기본) / 지도 */
-  mode: TrackingMode;
   /** 대기열에서 고른 후보. 없거나 대기열에서 빠지면 맨 위 후보 */
   selectedCandidateId: string | null;
   /** 지금 확인 영역에 보이는 후보(공동 담당자가 먼저 판단했을 때 그대로 보여주기 위해 기억) */
@@ -21,7 +17,6 @@ interface TrackingState {
   embedTask: Record<string, string | null>;
   /** 이 화면에서 시작한 검색의 방향(search_id별). 검색 결과 안내 문구에 쓴다 */
   searchDirection: Record<string, 'forward' | 'backward' | 'all'>;
-  setMode: (mode: TrackingMode) => void;
   select: (candidateId: string | null) => void;
   setFocused: (c: CandidateView | null) => void;
   addMyDecided: (candidateId: string) => void;
@@ -32,14 +27,12 @@ interface TrackingState {
 
 /** 동선 추적 화면 상태 */
 export const useTrackingStore = create<TrackingState>((set) => ({
-  mode: 'review',
   selectedCandidateId: null,
   focused: null,
   myDecidedIds: [],
   searchId: {},
   embedTask: {},
   searchDirection: {},
-  setMode: (mode) => set({ mode }),
   select: (selectedCandidateId) => set({ selectedCandidateId }),
   setFocused: (focused) => set({ focused }),
   addMyDecided: (id) => set((s) => ({ myDecidedIds: [...s.myDecidedIds.slice(-50), id] })),

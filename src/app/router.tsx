@@ -8,7 +8,6 @@ import { VideosPage } from '@/pages/admin/videos/VideosPage';
 import { CaseListPage } from '@/pages/cases/CaseListPage';
 import { LoginPage } from '@/pages/login/LoginPage';
 import { RouteTrackingPage } from '@/pages/route-tracking/RouteTrackingPage';
-import { SearchAreaPage } from '@/pages/search-area/SearchAreaPage';
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -26,7 +25,8 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: <Navigate to="tracking" replace /> },
               { path: 'tracking', element: <RouteTrackingPage /> },
-              { path: 'search-area', element: <SearchAreaPage /> },
+              // 현재 위치 수색은 사건 수색 화면에 합쳐졌다(옛 주소)
+              { path: 'search-area', element: <Navigate to="../tracking" replace /> },
             ],
           },
           {

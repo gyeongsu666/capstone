@@ -2,11 +2,12 @@ import type { ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { Badge, Button, Layout, Menu, Tooltip, type MenuProps } from 'antd';
 import {
-  AimOutlined,
   EnvironmentOutlined,
   FileSearchOutlined,
   FolderOpenOutlined,
   LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   NodeIndexOutlined,
   SettingOutlined,
   TeamOutlined,
@@ -25,13 +26,14 @@ type MenuItem = Required<MenuProps>['items'][number];
 
 interface SidebarProps {
   collapsed: boolean;
-  /** 현재 위치 수색 메뉴의 알림 숫자(맡은 사건 전체) */
+  onToggle: () => void;
+  /** 사건 수색 메뉴의 알림 숫자(맡은 사건 전체) */
   alertCount?: number;
   /** 새 알림이 있는 사건 */
   alertCaseIds?: string[];
 }
 
-export function Sidebar({ collapsed, alertCount = 0, alertCaseIds = [] }: SidebarProps) {
+export function Sidebar({ collapsed, onToggle, alertCount = 0, alertCaseIds = [] }: SidebarProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const user = useAuthStore((s) => s.user);
@@ -45,8 +47,8 @@ export function Sidebar({ collapsed, alertCount = 0, alertCaseIds = [] }: Sideba
 
   const isAdmin = user?.role === 'admin';
 
-  // 동선 추적·현재 위치 수색은 사건 안의 화면. 지금 사건(없으면 마지막 사건)으로 이동한다.
-  // 현재 위치 수색은 지금 사건에 알림이 없고 다른 사건에 있으면 그 사건으로 간다
+  // 사건 수색은 사건 안의 화면. 지금 사건(없으면 마지막 사건)으로 이동한다.
+  // 지금 사건에 알림이 없고 다른 사건에 있으면 그 사건으로 간다
   const alertTarget =
     caseId && alertCaseIds.includes(caseId) ? caseId : (alertCaseIds[0] ?? caseId);
 
@@ -88,16 +90,15 @@ export function Sidebar({ collapsed, alertCount = 0, alertCaseIds = [] }: Sideba
         '사건 목록'
       ),
     },
-    caseItem('tracking', '동선 추적', <NodeIndexOutlined />),
     caseItem(
-      'search-area',
-      '현재 위치 수색',
+      'tracking',
+      '사건 수색',
       collapsed && alertCount > 0 ? (
         <Badge dot>
-          <AimOutlined />
+          <NodeIndexOutlined />
         </Badge>
       ) : (
-        <AimOutlined />
+        <NodeIndexOutlined />
       ),
       alertBadge,
       alertTarget,
@@ -160,8 +161,26 @@ export function Sidebar({ collapsed, alertCount = 0, alertCaseIds = [] }: Sideba
             textAlign: collapsed ? 'center' : 'left',
           }}
         >
-          <div style={{ color: '#fff', fontSize: collapsed ? 14 : 20, fontWeight: 700 }}>
-            {collapsed ? 'L' : 'LEFT'}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: collapsed ? 'center' : 'space-between',
+              color: '#fff',
+              fontSize: 20,
+              fontWeight: 700,
+            }}
+          >
+            {!collapsed && 'LEFT'}
+            <Button
+              type="text"
+              size="small"
+              icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={onToggle}
+              aria-label={collapsed ? '메뉴 펼치기' : '메뉴 접기'}
+              title={collapsed ? '메뉴 펼치기' : '메뉴 접기'}
+              style={{ color: layoutColor.siderText }}
+            />
           </div>
           {!collapsed && user && (
             <span

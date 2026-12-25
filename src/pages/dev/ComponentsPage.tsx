@@ -41,7 +41,6 @@ export function ComponentsPage() {
   const [activeId, setActiveId] = useState('cand-a');
   const [pending, setPending] = useState<VerdictView | null>(null);
   const [decidedByOther, setDecidedByOther] = useState(false);
-  const [compact, setCompact] = useState(false);
   const [modalScene, setModalScene] = useState<SceneView | null>(null);
 
   const active = candidates.find((c) => c.id === activeId) ?? candidates[0];
@@ -82,15 +81,14 @@ export function ComponentsPage() {
               <Space style={{ marginBottom: 12 }}>
                 <span>공동 담당자가 먼저 판단</span>
                 <Switch size="small" checked={decidedByOther} onChange={setDecidedByOther} />
-                <span>작게(지도 모드)</span>
-                <Switch size="small" checked={compact} onChange={setCompact} />
               </Space>
               <div
                 style={{
                   background: '#f3f5f8',
                   padding: 12,
                   borderRadius: 8,
-                  maxWidth: compact ? 360 : undefined,
+                  width: 240,
+                  height: 420,
                 }}
               >
                 <ConfirmArea
@@ -98,8 +96,6 @@ export function ComponentsPage() {
                   onDecide={decide}
                   pending={pending}
                   decidedBy={decidedByOther ? { name: '이수색', verdict: 'yes' } : null}
-                  remaining={4}
-                  compact={compact}
                 />
               </div>
             </Section>
