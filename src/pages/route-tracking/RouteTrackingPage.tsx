@@ -29,7 +29,6 @@ import {
   type QueueView,
   type VerdictView,
 } from '@/api/view';
-import { PageHeader } from '@/app/layout/PageHeader';
 import { ConfirmArea } from '@/components/ConfirmArea';
 import { DecisionLog } from '@/components/DecisionLog';
 import { EmptyState } from '@/components/EmptyState';
@@ -443,25 +442,11 @@ export function RouteTrackingPage() {
 
   // 마지막 확정 목격은 사건 응답에 없어서 동선에서 가져온다
   const lastSeen = lastConfirmed
-    ? ` · 마지막 목격 ${lastConfirmed.scene.cameraCode} ${formatTime(lastConfirmed.scene.startAt)} (${formatElapsedSince(lastConfirmed.scene.startAt, now)})`
+    ? `마지막 목격 ${lastConfirmed.scene.cameraCode} ${formatTime(lastConfirmed.scene.startAt)} (${formatElapsedSince(lastConfirmed.scene.startAt, now)})`
     : '';
 
   return (
     <>
-      <PageHeader
-        title="사건 수색"
-        summary={
-          caseView
-            ? `확정 ${caseView.confirmedCount} · 확인 대기 ${caseView.pendingCount ?? '—'}${lastSeen}`
-            : undefined
-        }
-        extra={
-          <>
-            <ExportButton key={caseId} caseId={caseId} disabled={!route?.scenes.length} />
-            <CaseManageMenu caseId={caseId} />
-          </>
-        }
-      />
       {query && (
         <QueryBar
           caseId={caseId}
@@ -472,6 +457,13 @@ export function RouteTrackingPage() {
           onUpload={openUpload}
           onPickFromVideo={() => setPickerOpen(true)}
           anchorDecisionId={anchorDecisionId}
+          lastSeen={lastSeen}
+          actions={
+            <>
+              <ExportButton key={caseId} caseId={caseId} disabled={!route?.scenes.length} />
+              <CaseManageMenu caseId={caseId} />
+            </>
+          }
         />
       )}
       {query && !readOnly && (

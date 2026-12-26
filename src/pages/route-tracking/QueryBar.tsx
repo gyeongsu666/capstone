@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { App, Button, Popover, Progress, Slider, Space, Spin, Tooltip } from 'antd';
 import {
   CameraOutlined,
@@ -39,6 +39,10 @@ interface QueryBarProps {
   onPickFromVideo: () => void;
   /** 다시 검색할 때 기준이 되는 마지막 확정 판단(없으면 최초 목격 기준) */
   anchorDecisionId: string | null;
+  /** 마지막 목격 한 줄(확정 장면이 없으면 빈 값) */
+  lastSeen?: string;
+  /** 오른쪽 끝 사건 버튼(내려받기, 사건 관리). 이 화면은 헤더가 없다 */
+  actions?: ReactNode;
 }
 
 /** 질의 바: 기준 사진 · 시간 범위 · 유사도 기준을 칩으로 항상 표시. 조건을 바꾸면 그 자리에서 다시 검색 */
@@ -51,6 +55,8 @@ export function QueryBar({
   onUpload,
   onPickFromVideo,
   anchorDecisionId,
+  lastSeen,
+  actions,
 }: QueryBarProps) {
   const { message } = App.useApp();
   const updateThreshold = useUpdateThreshold(caseId);
@@ -244,7 +250,21 @@ export function QueryBar({
         </span>
       </Popover>
 
-      <span style={{ flex: 1 }} />
+      <span
+        className="num"
+        style={{
+          flex: 1,
+          minWidth: 0,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          paddingLeft: 4,
+          fontSize: 13,
+          color: 'rgba(0,0,0,0.55)',
+        }}
+      >
+        {lastSeen}
+      </span>
 
       {searching ? (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, width: 220 }}>
@@ -301,6 +321,7 @@ export function QueryBar({
           </Space>
         )
       )}
+      {actions}
     </div>
   );
 }
