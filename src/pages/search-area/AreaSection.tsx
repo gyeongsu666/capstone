@@ -87,13 +87,21 @@ interface AreaSectionProps {
   activeCameraId: string | null;
   /** 확정 장면이 있고 볼 후보가 더 없으면 실시간 감시를 자동으로 켠다 */
   autoWatch: boolean;
+  /** 펼친 대기열이 오른쪽을 덮은 너비(0이면 안 덮음). 덮이면 출현 알림을 지도 위로 옮긴다 */
+  coveredWidth?: number;
 }
 
 /**
  * 사건 수색 화면의 지도 + 오른쪽 감시 칸: 동선, 지금 후보, 보라 3단계 현재 위치 범위, 위험 지역, 출현 알림.
  * 범위는 조회할 때 서버가 계산한다(재계산 API 없음). 화면을 열 때와 3분마다, 새로고침 단추로 다시 받는다.
  */
-export function AreaSection({ caseId, pending, activeCameraId, autoWatch }: AreaSectionProps) {
+export function AreaSection({
+  caseId,
+  pending,
+  activeCameraId,
+  autoWatch,
+  coveredWidth = 0,
+}: AreaSectionProps) {
   const { message } = App.useApp();
 
   const { data: caseView } = useCaseView(caseId);
@@ -404,13 +412,13 @@ export function AreaSection({ caseId, pending, activeCameraId, autoWatch }: Area
           onClick={() => setCollapsed(!collapsed)}
           style={{ position: 'absolute', right: 0, bottom: 48, height: 48, zIndex: 10 }}
         />
-        {/* 감시 칸을 접어도 출현 알림은 놓치지 않게 지도 위에 띄운다 */}
-        {collapsed && alertCards.length > 0 && (
+        {/* 감시 칸을 접거나 대기열이 덮어도 출현 알림은 놓치지 않게 지도 위에 띄운다 */}
+        {(collapsed || coveredWidth > 0) && alertCards.length > 0 && (
           <div
             style={{
               position: 'absolute',
               top: 52,
-              right: 52,
+              right: collapsed && coveredWidth > 0 ? coveredWidth + 12 : 52,
               width: SIDE_WIDTH,
               maxHeight: 'calc(100% - 64px)',
               overflowY: 'auto',
@@ -437,7 +445,7 @@ export function AreaSection({ caseId, pending, activeCameraId, autoWatch }: Area
             gap: 8,
           }}
         >
-          {alertCards}
+          {coveredWidth === 0 && alertCards}
           <Card
             size="small"
             title="실시간 감시"

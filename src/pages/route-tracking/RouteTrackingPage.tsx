@@ -2,7 +2,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { Alert, App, Button, Card, Progress, Spin, Tabs } from 'antd';
-import { AimOutlined, CameraOutlined, SearchOutlined, UserOutlined } from '@ant-design/icons';
+import {
+  AimOutlined,
+  CameraOutlined,
+  DownOutlined,
+  SearchOutlined,
+  UpOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
 import { useCaseView } from '@/api/cases';
 import { queryKeys } from '@/api/queryKeys';
 import { isApiError } from '@/api/client';
@@ -54,7 +61,8 @@ interface SearchResult {
 const VERDICT_TEXT: Record<VerdictView, string> = { yes: '확정함', no: '제외함', hold: '보류함' };
 /** 왼쪽 확인 칸·대기열 너비, 아래 타임라인 높이. 남는 자리는 모두 지도가 쓴다 */
 const CONFIRM_WIDTH = 230;
-const QUEUE_WIDTH = 140;
+/** 오른쪽 감시 칸과 같은 너비(펼치면 그 위를 덮는다) */
+const QUEUE_WIDTH = 260;
 const BOTTOM_HEIGHT = 170;
 
 function Center({ children }: { children: ReactNode }) {
@@ -86,6 +94,8 @@ export function RouteTrackingPage() {
   const { caseId = '' } = useParams<{ caseId: string }>();
   const { message } = App.useApp();
   const now = useNow();
+  // 대기열을 위로 쭉 펼친 상태(오른쪽 감시 칸을 덮는다)
+  const [queueExpanded, setQueueExpanded] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
 
@@ -420,8 +430,29 @@ export function RouteTrackingPage() {
     <Card
       size="small"
       title={<span title={viewingAll ? ALL_TIMES_LABEL : anchorLabel}>대기열 {items.length}</span>}
-      style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
-      styles={{ body: { padding: 0, overflowY: 'auto', flex: 1 } }}
+      extra={
+        <Button
+          size="small"
+          type="text"
+          icon={queueExpanded ? <DownOutlined /> : <UpOutlined />}
+          aria-expanded={queueExpanded}
+          onClick={() => setQueueExpanded(!queueExpanded)}
+        >
+          {queueExpanded ? '접기' : '펼치기'}
+        </Button>
+      }
+      style={{
+        position: 'absolute',
+        right: 0,
+        bottom: 0,
+        width: QUEUE_WIDTH,
+        height: queueExpanded ? '100%' : BOTTOM_HEIGHT,
+        zIndex: 20,
+        display: 'flex',
+        flexDirection: 'column',
+        boxShadow: queueExpanded ? '0 4px 16px rgba(0,0,0,0.18)' : undefined,
+      }}
+      styles={{ body: { padding: 0, overflowY: 'auto', flex: 1, minHeight: 0 } }}
     >
       {queue && query && items.length > 0 ? (
         <CandidateQueue
@@ -431,6 +462,7 @@ export function RouteTrackingPage() {
           activeId={current?.id ?? null}
           onSelect={onPick}
           dimmed={searching || stale}
+          expanded={queueExpanded}
         />
       ) : (
         <div style={{ padding: 8, fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
@@ -532,56 +564,74 @@ export function RouteTrackingPage() {
             }
           />
         )}
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
-          <div style={{ width: CONFIRM_WIDTH, flex: 'none' }}>{centerContent()}</div>
-          <div style={{ width: QUEUE_WIDTH, flex: 'none', display: 'flex' }}>{queuePanel}</div>
-          <AreaSection
-            key={caseId}
-            caseId={caseId}
-            pending={current && !current.outOfFilter ? current : null}
-            activeCameraId={current?.scene.cameraId ?? null}
-            autoWatch={!!lastConfirmed && searchDone && !stale && !!queue && items.length === 0}
-          />
-        </div>
-        <Card
-          size="small"
-          style={{ height: BOTTOM_HEIGHT, flex: 'none', marginTop: 8 }}
-          styles={{ body: { paddingTop: 0, height: '100%', overflow: 'hidden' } }}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+          }}
         >
-          <Tabs
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
+            <div style={{ width: CONFIRM_WIDTH, flex: 'none' }}>{centerContent()}</div>
+            <AreaSection
+              key={caseId}
+              caseId={caseId}
+              pending={current && !current.outOfFilter ? current : null}
+              activeCameraId={current?.scene.cameraId ?? null}
+              autoWatch={!!lastConfirmed && searchDone && !stale && !!queue && items.length === 0}
+              coveredWidth={queueExpanded ? QUEUE_WIDTH : 0}
+            />
+          </div>
+          <Card
             size="small"
-            items={[
-              {
-                key: 'timeline',
-                label: '타임라인',
-                children: (
-                  <div style={{ height: BOTTOM_HEIGHT - 58, overflow: 'auto' }}>
-                    <TimelineTab
-                      caseId={caseId}
-                      route={route}
-                      pending={!stale && current && !current.outOfFilter ? current : null}
-                    />
-                  </div>
-                ),
-              },
-              {
-                key: 'decisions',
-                label: `결정 기록 ${decisions.length ? decisions.length : ''}`,
-                children: (
-                  <div style={{ height: BOTTOM_HEIGHT - 58, overflow: 'auto' }}>
-                    <DecisionLog
-                      decisions={decisions}
-                      onRevert={onRevert}
-                      revertingId={revert.isPending ? (revert.variables?.decisionId ?? null) : null}
-                      readOnly={readOnly}
-                      loading={decisionsLoading}
-                    />
-                  </div>
-                ),
-              },
-            ]}
-          />
-        </Card>
+            style={{
+              height: BOTTOM_HEIGHT,
+              flex: 'none',
+              marginTop: 8,
+              marginRight: QUEUE_WIDTH + 8,
+            }}
+            styles={{ body: { paddingTop: 0, height: '100%', overflow: 'hidden' } }}
+          >
+            <Tabs
+              size="small"
+              items={[
+                {
+                  key: 'timeline',
+                  label: '타임라인',
+                  children: (
+                    <div style={{ height: BOTTOM_HEIGHT - 58, overflow: 'auto' }}>
+                      <TimelineTab
+                        caseId={caseId}
+                        route={route}
+                        pending={!stale && current && !current.outOfFilter ? current : null}
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  key: 'decisions',
+                  label: `결정 기록 ${decisions.length ? decisions.length : ''}`,
+                  children: (
+                    <div style={{ height: BOTTOM_HEIGHT - 58, overflow: 'auto' }}>
+                      <DecisionLog
+                        decisions={decisions}
+                        onRevert={onRevert}
+                        revertingId={
+                          revert.isPending ? (revert.variables?.decisionId ?? null) : null
+                        }
+                        readOnly={readOnly}
+                        loading={decisionsLoading}
+                      />
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+          {queuePanel}
+        </div>
       </div>
     </>
   );

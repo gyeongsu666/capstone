@@ -35,6 +35,7 @@ export function SceneThumbnail({
       style={{
         all: 'unset',
         display: 'inline-flex',
+        flex: 'none',
         flexDirection: 'column',
         alignItems: 'center',
         gap: 4,

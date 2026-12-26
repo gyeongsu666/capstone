@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Empty } from 'antd';
 import { useCaseSceneDetail } from '@/api/search';
 import { useSceneDetail } from '@/api/tracking';
@@ -15,6 +15,7 @@ function Connector({ dashed }: { dashed: boolean }) {
         alignSelf: 'flex-start',
         marginTop: 34,
         width: 48,
+        flex: 'none',
         borderTop: `3px ${dashed ? 'dashed' : 'solid'} ${dashed ? statusColor.pending : statusColor.confirmed}`,
       }}
     />
@@ -42,6 +43,26 @@ export function TimelineTab({
   );
   const detail = isAlertScene ? caseSceneDetail : trackletDetail;
 
+  const scroller = useRef<HTMLDivElement>(null);
+  const count = (route?.scenes.length ?? 0) + (pending ? 1 : 0);
+  // 장면이 늘면 가장 최근 장면이 보이게 오른쪽 끝으로 옮긴다
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [count]);
+  // 마우스 휠로도 좌우로 움직인다(React onWheel은 기본 동작을 막지 못해 직접 붙인다)
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [count]);
+
   if (!route || (route.scenes.length === 0 && !pending)) {
     return <Empty description="아직 확정된 장면이 없어요." image={Empty.PRESENTED_IMAGE_SIMPLE} />;
   }
@@ -49,7 +70,14 @@ export function TimelineTab({
   return (
     <>
       <div
-        style={{ display: 'flex', alignItems: 'flex-start', padding: '0 4px', overflowX: 'auto' }}
+        ref={scroller}
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          padding: '0 4px',
+          overflowX: 'auto',
+          scrollbarWidth: 'thin',
+        }}
       >
         {route.scenes.map((s, i) => (
           <Fragment key={s.candidateId}>

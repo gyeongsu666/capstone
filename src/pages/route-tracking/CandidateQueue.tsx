@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { CandidateView, QueueView } from '@/api/view';
 import { CandidateCard } from '@/components/CandidateCard';
 import { statusColor } from '@/theme';
@@ -12,6 +13,8 @@ interface CandidateQueueProps {
   dimmed?: boolean;
   /** 방금 검색에서 새로 나온 후보 */
   newIds?: string[];
+  /** 위로 펼친 상태(접으면 지금 후보로 다시 스크롤) */
+  expanded?: boolean;
 }
 
 /**
@@ -25,9 +28,16 @@ export function CandidateQueue({
   onSelect,
   dimmed,
   newIds = [],
+  expanded,
 }: CandidateQueueProps) {
+  const root = useRef<HTMLDivElement>(null);
+  // 지금 확인 중인 후보가 스크롤 밖에 있으면 보이게 옮긴다
+  useEffect(() => {
+    root.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeId, expanded]);
+
   return (
-    <div style={{ opacity: dimmed ? 0.5 : 1, transition: 'opacity 0.2s' }}>
+    <div ref={root} style={{ opacity: dimmed ? 0.5 : 1, transition: 'opacity 0.2s' }}>
       {queue.items.map((c) => (
         <CandidateCard
           key={c.id}
