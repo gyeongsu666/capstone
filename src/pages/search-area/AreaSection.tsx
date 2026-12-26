@@ -404,14 +404,17 @@ export function AreaSection({
             ) : null;
           })}
         </KakaoMap>
-        <Button
-          size="small"
-          icon={collapsed ? <LeftOutlined /> : <RightOutlined />}
-          aria-label={collapsed ? '감시 칸 펼치기' : '감시 칸 접기'}
-          title={collapsed ? '감시 칸 펼치기' : '감시 칸 접기'}
-          onClick={() => setCollapsed(!collapsed)}
-          style={{ position: 'absolute', right: 0, bottom: 48, height: 48, zIndex: 10 }}
-        />
+        {/* 접는 단추는 감시 칸 제목에 있다. 접으면 칸이 있던 쪽(지도 오른쪽 위)에 펼치기만 남긴다 */}
+        {collapsed && (
+          <Button
+            size="small"
+            icon={<LeftOutlined />}
+            aria-label="감시 칸 펼치기"
+            title="실시간 감시 펼치기"
+            onClick={() => setCollapsed(false)}
+            style={{ position: 'absolute', right: 0, top: 48, height: 40, zIndex: 10 }}
+          />
+        )}
         {/* 감시 칸을 접거나 대기열이 덮어도 출현 알림은 놓치지 않게 지도 위에 띄운다 */}
         {(collapsed || coveredWidth > 0) && alertCards.length > 0 && (
           <div
@@ -448,7 +451,20 @@ export function AreaSection({
           {coveredWidth === 0 && alertCards}
           <Card
             size="small"
-            title="실시간 감시"
+            title={
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<RightOutlined />}
+                  aria-label="감시 칸 접기"
+                  title="감시 칸 접기"
+                  onClick={() => setCollapsed(true)}
+                  style={{ marginLeft: -6 }}
+                />
+                실시간 감시
+              </span>
+            }
             extra={
               <Switch
                 size="small"
