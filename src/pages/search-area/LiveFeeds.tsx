@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Card } from 'antd';
+import { Button, Card } from 'antd';
+import { DownOutlined, UpOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { CameraView, LiveVideoView } from '@/api/view';
 import { clock, livePhase } from '@/utils/liveVideo';
@@ -135,15 +136,41 @@ export function LiveFeed({ camera, live }: { camera: CameraView; live: LiveVideo
   );
 }
 
-/** 수색 화면: 시연용 실시간 영상이 있는 카메라를 실시간 카메라처럼 보여 준다 */
-export function LiveFeeds({ cameras, extra }: { cameras: CameraView[]; extra?: ReactNode }) {
+/** 지도 위 실시간 영상: 시연용 실시간 영상이 있는 카메라를 실시간 카메라처럼 보여 준다. 접으면 제목만 남는다 */
+export function LiveFeeds({
+  cameras,
+  extra,
+  collapsed,
+  onToggle,
+}: {
+  cameras: CameraView[];
+  extra?: ReactNode;
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
   const feeds = cameras.filter((c) => c.liveVideo);
   if (!feeds.length) return null;
   return (
-    <Card size="small" title="실시간 카메라" extra={extra}>
-      {feeds.map((c) => (
-        <LiveFeed key={c.id} camera={c} live={c.liveVideo!} />
-      ))}
+    <Card
+      size="small"
+      title="실시간 카메라"
+      extra={
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          {extra}
+          <Button
+            size="small"
+            type="text"
+            icon={collapsed ? <UpOutlined /> : <DownOutlined />}
+            aria-label={collapsed ? '실시간 영상 펼치기' : '실시간 영상 접기'}
+            title={collapsed ? '실시간 영상 펼치기' : '실시간 영상 접기'}
+            aria-expanded={!collapsed}
+            onClick={onToggle}
+          />
+        </span>
+      }
+      styles={{ body: { display: collapsed ? 'none' : undefined } }}
+    >
+      {!collapsed && feeds.map((c) => <LiveFeed key={c.id} camera={c} live={c.liveVideo!} />)}
     </Card>
   );
 }

@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Badge, Button, Card, Modal, Switch, type BadgeProps } from 'antd';
-import { LeftOutlined, ReloadOutlined, RightOutlined, WarningFilled } from '@ant-design/icons';
-import { useScheduleDemoLive } from '@/api/admin';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, App, Button, Modal } from 'antd';
+import { ReloadOutlined, WarningFilled } from '@ant-design/icons';
 import { useCaseView } from '@/api/cases';
 import { isApiError } from '@/api/client';
 import { useCameras, useDangerZones } from '@/api/map';
@@ -12,23 +11,14 @@ import {
   useDecideAlert,
   useSearchArea,
   useSearchAreasAt,
-  useSetWatch,
-  useWatch,
 } from '@/api/search';
 import { useRoute } from '@/api/tracking';
-import type {
-  AlertView,
-  AreaLevelView,
-  CandidateView,
-  WatchCameraStatusView,
-  WatchStatusView,
-} from '@/api/view';
+import type { AlertView, AreaLevelView, CandidateView } from '@/api/view';
 import { LiveAlertCard } from '@/components/LiveAlertCard';
 import { VideoPlayerModal } from '@/components/VideoPlayer';
 import { AreaTimeline } from '@/pages/search-area/AreaTimeline';
 import { DemoReappearButton } from '@/pages/search-area/DemoReappearButton';
 import { LiveFeed, LiveFeeds } from '@/pages/search-area/LiveFeeds';
-import { WatchThresholdControl } from '@/pages/search-area/WatchThresholdControl';
 import {
   CameraLayer,
   DangerZoneLayer,
@@ -42,10 +32,7 @@ import {
   type LayerOption,
 } from '@/map';
 import { findCamera, toRouteMap } from '@/pages/route-tracking/routeMap';
-import { statusColor } from '@/theme';
-import { requestNotificationPermission } from '@/utils/alertSignals';
 import { TIMELINE_STEP_MS, TIMELINE_STEPS, timelineSteps } from '@/utils/areaTimeline';
-import { useIsAdmin } from '@/stores/auth';
 import { useLayoutStore } from '@/stores/layout';
 import { severityLabel } from '@/utils/format';
 import { useNow } from '@/utils/useNow';
@@ -53,23 +40,12 @@ import { useNow } from '@/utils/useNow';
 /** 실시간 출현 표시를 지도에 두는 시간(사람이 찍힌 시각부터). 그 뒤엔 화면 밖으로 지나간 것으로 본다 */
 const ALERT_MARKER_MS = 30_000;
 
-/** 오른쪽 감시 칸 너비 */
+/** 지도 위 오른쪽에 얹는 알림·실시간 영상 너비 */
 const SIDE_WIDTH = 260;
 
+const OVERLAY = { position: 'relative', zIndex: 11, pointerEvents: 'auto' } as const;
+
 const LEVEL_LABEL: Record<AreaLevelView, string> = { high: '높음', mid: '중간', low: '낮음' };
-
-/** 감시 상태 6가지(서버 WatchState.status) */
-const WATCH_STATUS: Record<WatchStatusView, { text: string; badge: BadgeProps['status'] }> = {
-  starting: { text: '시작 중', badge: 'processing' },
-  watching: { text: '감시 중', badge: 'processing' },
-  degraded: { text: '일부 카메라 장애', badge: 'warning' },
-  stopped: { text: '꺼짐', badge: 'default' },
-  blocked: { text: '시작할 수 없음', badge: 'error' },
-  unknown: { text: '상태 알 수 없음', badge: 'default' },
-};
-
-/** 장애로 보지 않는 카메라 상태(waiting·ended는 시연용 실시간 영상의 시작 전·끝) */
-const CAMERA_OK = new Set<WatchCameraStatusView>(['watching', 'starting', 'waiting', 'ended']);
 
 type LayerKey = 'area' | 'danger' | 'route' | 'camera';
 const OPTIONS: LayerOption<LayerKey>[] = [
@@ -85,22 +61,23 @@ interface AreaSectionProps {
   pending: CandidateView | null;
   /** 지금 확인 중인 후보의 카메라(파란 링). 장면의 camera_id */
   activeCameraId: string | null;
-  /** 확정 장면이 있고 볼 후보가 더 없으면 실시간 감시를 자동으로 켠다 */
-  autoWatch: boolean;
-  /** 펼친 대기열이 오른쪽을 덮은 너비(0이면 안 덮음). 덮이면 출현 알림을 지도 위로 옮긴다 */
+  /** 펼친 대기열이 오른쪽을 덮은 너비(0이면 안 덮음). 그만큼 알림과 영상을 왼쪽으로 옮긴다 */
   coveredWidth?: number;
+  /** 결정 기록이 지도를 덮고 있으면 알림을 오른쪽 끝에 붙여 기록의 번복 단추를 가리지 않게 한다 */
+  logExpanded?: boolean;
 }
 
 /**
- * 사건 수색 화면의 지도 + 오른쪽 감시 칸: 동선, 지금 후보, 보라 3단계 현재 위치 범위, 위험 지역, 출현 알림.
+ * 사건 수색 화면의 지도: 동선, 지금 후보, 보라 3단계 현재 위치 범위, 위험 지역. 출현 알림과 실시간 영상은
+ * 지도 오른쪽에 얹는다(감시를 켜고 끄는 곳은 질의 바의 WatchChip).
  * 범위는 조회할 때 서버가 계산한다(재계산 API 없음). 화면을 열 때와 3분마다, 새로고침 단추로 다시 받는다.
  */
 export function AreaSection({
   caseId,
   pending,
   activeCameraId,
-  autoWatch,
   coveredWidth = 0,
+  logExpanded = false,
 }: AreaSectionProps) {
   const { message } = App.useApp();
 
@@ -170,16 +147,12 @@ export function AreaSection({
   const { data: route } = useRoute(caseId);
   const { data: cameras = [] } = useCameras(caseId);
   const { data: zones = [] } = useDangerZones();
-  const { data: watch } = useWatch(caseId);
   const { data: alerts = [] } = useAlerts(caseId);
   const markerNow = useNow(2_000);
   // 알림 카드에 마우스를 올리면 지도의 그 카메라를 더 크게 강조
   const [hoveredAlertId, setHoveredAlertId] = useState<string | null>(null);
   // 출현 카메라 팝업 영상을 누르면 큰 화면으로 본다
   const [bigLiveCameraId, setBigLiveCameraId] = useState<string | null>(null);
-  const setWatch = useSetWatch(caseId);
-  const isAdmin = useIsAdmin();
-  const scheduleLive = useScheduleDemoLive();
   const decideAlert = useDecideAlert(caseId);
   const { layers, toggle } = useLayerToggle<LayerKey>({
     area: true,
@@ -189,8 +162,8 @@ export function AreaSection({
   });
   const [playingSceneId, setPlayingSceneId] = useState<string | null>(null);
   const { data: playingDetail } = useCaseSceneDetail(caseId, playingSceneId);
-  const collapsed = useLayoutStore((s) => s.panelCollapsed);
-  const setCollapsed = useLayoutStore((s) => s.setPanelCollapsed);
+  const feedsCollapsed = useLayoutStore((s) => s.feedsCollapsed);
+  const setFeedsCollapsed = useLayoutStore((s) => s.setFeedsCollapsed);
 
   const readOnly = !!caseView?.closed;
   const unavailable = areaUnavailableReason(areaError);
@@ -223,48 +196,6 @@ export function AreaSection({
         },
       },
     );
-
-  const onToggleWatch = () => {
-    if (!watch) return;
-    const turnOn = !watch.enabled;
-    // 사용자 동작 안에서 브라우저 알림 권한을 묻는다(권한 창을 기다리지 않고 감시는 바로 시작)
-    if (turnOn) void requestNotificationPermission();
-    setWatch.mutate(turnOn, {
-      onSuccess: () => {
-        message.success(turnOn ? '실시간 감시를 시작했어요.' : '실시간 감시를 멈췄어요.');
-        // 시연: 감시를 켜는 순간 안 찍힘 카메라(none) 실시간 영상을 시작한다(관리자만 바꿀 수 있음)
-        if (turnOn && isAdmin) scheduleLive.mutate({ cameras, mode: 'watch' });
-      },
-      onError: (e) =>
-        message.error(
-          isApiError(e, 'VERSION_CONFLICT')
-            ? '사건이 바뀌었어요. 다시 불러왔으니 한 번 더 눌러 주세요.'
-            : isApiError(e)
-              ? e.detail
-              : '감시 상태를 바꾸지 못했어요.',
-        ),
-    });
-  };
-
-  // 볼 후보가 더 없으면 현재 위치를 찾는 단계다: 실시간 감시를 자동으로 켠다(화면을 열고 한 번만)
-  const autoWatchTried = useRef(false);
-  useEffect(() => {
-    if (
-      !autoWatch ||
-      autoWatchTried.current ||
-      !caseView ||
-      caseView.closed ||
-      !watch ||
-      watch.enabled
-    )
-      return;
-    autoWatchTried.current = true;
-    onToggleWatch();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoWatch, caseView, watch]);
-
-  const watchStatus = watch ? WATCH_STATUS[watch.status] : null;
-  const troubled = watch?.enabled ? watch.cameras.filter((c) => !CAMERA_OK.has(c.status)) : [];
 
   const alertCards = alerts.map((a) => (
     <div
@@ -404,130 +335,86 @@ export function AreaSection({
             ) : null;
           })}
         </KakaoMap>
-        {/* 접는 단추는 감시 칸 제목에 있다. 접으면 칸이 있던 쪽(지도 오른쪽 위)에 펼치기만 남긴다 */}
-        {collapsed && (
-          <Button
-            size="small"
-            icon={<LeftOutlined />}
-            aria-label="감시 칸 펼치기"
-            title="실시간 감시 펼치기"
-            onClick={() => setCollapsed(false)}
-            style={{ position: 'absolute', right: 0, top: 48, height: 40, zIndex: 10 }}
-          />
-        )}
-        {/* 감시 칸을 접거나 대기열이 덮어도 출현 알림은 놓치지 않게 지도 위에 띄운다 */}
-        {(collapsed || coveredWidth > 0) && alertCards.length > 0 && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 52,
-              right: collapsed && coveredWidth > 0 ? coveredWidth + 12 : 52,
-              width: SIDE_WIDTH,
-              maxHeight: 'calc(100% - 64px)',
-              overflowY: 'auto',
-              zIndex: 30, // 펼친 결정 기록보다 위
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-            }}
-          >
-            {alertCards}
-          </div>
-        )}
-      </div>
-
-      {!collapsed && (
-        <aside
-          aria-label="실시간 감시"
+        {/* 지도 위 오른쪽: 위에 출현 알림·안내, 아래에 실시간 영상. 빈 곳은 지도를 그대로 끌 수 있다 */}
+        <div
           style={{
+            position: 'absolute',
+            top: 52,
+            bottom: 12,
+            right: coveredWidth > 0 ? coveredWidth + 12 : logExpanded ? 8 : 52,
             width: SIDE_WIDTH,
-            flex: 'none',
-            overflowY: 'auto',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
+            pointerEvents: 'none',
           }}
         >
-          {coveredWidth === 0 && alertCards}
-          <Card
-            size="small"
-            title={
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <Button
-                  size="small"
-                  type="text"
-                  icon={<RightOutlined />}
-                  aria-label="감시 칸 접기"
-                  title="감시 칸 접기"
-                  onClick={() => setCollapsed(true)}
-                  style={{ marginLeft: -6 }}
-                />
-                실시간 감시
-              </span>
-            }
-            extra={
-              <Switch
-                size="small"
-                aria-label="실시간 감시"
-                checked={!!watch?.enabled}
-                disabled={readOnly || !watch}
-                loading={setWatch.isPending}
-                onChange={onToggleWatch}
+          {alertCards.length > 0 && (
+            <div
+              aria-label="출현 알림"
+              style={{
+                position: 'relative',
+                zIndex: 30, // 펼친 결정 기록보다 위
+                flex: '0 1 auto',
+                minHeight: 120,
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                pointerEvents: 'auto',
+              }}
+            >
+              {alertCards}
+            </div>
+          )}
+          <div style={{ ...OVERLAY, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {unavailable && <Alert type="info" message={unavailable} closable />}
+            {/* 안 찍힌 카메라 안내는 지도에 '미포함'으로 보이니 글로는 띄우지 않음 */}
+            {area?.warnings
+              .filter((w) => w.code !== 'ABSENCE_APPLIED')
+              .map((w) => (
+                <Alert key={w.code} type="info" message={w.message} closable />
+              ))}
+            {area && area.dangerOverlaps.length > 0 && (
+              <Alert
+                type="error"
+                showIcon
+                icon={<WarningFilled />}
+                message={
+                  <span
+                    title={area.dangerOverlaps
+                      .map(
+                        (o) =>
+                          `${o.name}: 위험도 ${severityLabel[o.severity]}, 가능성 ${LEVEL_LABEL[o.level]}`,
+                      )
+                      .join('\n')}
+                  >
+                    위험 지역 겹침: {area.dangerOverlaps.map((o) => o.name).join(', ')}
+                  </span>
+                }
               />
-            }
+            )}
+          </div>
+          <div
+            style={{
+              ...OVERLAY,
+              marginTop: 'auto',
+              flex: '0 1000 auto', // 자리가 모자라면 알림보다 영상이 먼저 줄어든다
+              minHeight: 40,
+              overflowY: 'auto',
+            }}
           >
-            {watch && watchStatus && (
-              <div className="num" style={{ fontSize: 13, marginBottom: 8 }}>
-                <Badge status={watchStatus.badge} text={watchStatus.text} />
-                {watch.enabled && ` ${watch.watchingCount}/${watch.cameras.length}대`}
-              </div>
-            )}
-            {troubled.length > 0 && (
-              <div style={{ fontSize: 12, color: statusColor.pending, marginBottom: 8 }}>
-                {troubled
-                  .map((c) => {
-                    const cam = findCamera(cameras, c.cameraId);
-                    return `${cam?.code ?? c.cameraId} ${c.reason ?? c.status}`;
-                  })
-                  .join(' · ')}
-              </div>
-            )}
-            {watch && <WatchThresholdControl caseId={caseId} watch={watch} readOnly={readOnly} />}
-          </Card>
-
-          {unavailable && <Alert type="info" message={unavailable} />}
-          {/* 안 찍힌 카메라 안내는 지도에 '미포함'으로 보이니 글로는 띄우지 않음 */}
-          {area?.warnings
-            .filter((w) => w.code !== 'ABSENCE_APPLIED')
-            .map((w) => (
-              <Alert key={w.code} type="info" message={w.message} />
-            ))}
-          {area && area.dangerOverlaps.length > 0 && (
-            <Alert
-              type="error"
-              showIcon
-              icon={<WarningFilled />}
-              message={
-                <span
-                  title={area.dangerOverlaps
-                    .map(
-                      (o) =>
-                        `${o.name}: 위험도 ${severityLabel[o.severity]}, 가능성 ${LEVEL_LABEL[o.level]}`,
-                    )
-                    .join('\n')}
-                >
-                  위험 지역 겹침: {area.dangerOverlaps.map((o) => o.name).join(', ')}
-                </span>
+            <LiveFeeds
+              cameras={cameras}
+              collapsed={feedsCollapsed}
+              onToggle={() => setFeedsCollapsed(!feedsCollapsed)}
+              extra={
+                readOnly ? undefined : <DemoReappearButton caseId={caseId} cameras={cameras} />
               }
             />
-          )}
-
-          <LiveFeeds
-            cameras={cameras}
-            extra={readOnly ? undefined : <DemoReappearButton caseId={caseId} cameras={cameras} />}
-          />
-        </aside>
-      )}
+          </div>
+        </div>
+      </div>
 
       <VideoPlayerModal
         scene={playingSceneId ? (playingDetail?.scene ?? null) : null}

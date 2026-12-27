@@ -41,6 +41,8 @@ interface QueryBarProps {
   anchorDecisionId: string | null;
   /** 마지막 목격 한 줄(확정 장면이 없으면 빈 값) */
   lastSeen?: string;
+  /** 실시간 감시 칩 */
+  watch?: ReactNode;
   /** 오른쪽 끝 사건 버튼(내려받기, 사건 관리). 이 화면은 헤더가 없다 */
   actions?: ReactNode;
 }
@@ -56,6 +58,7 @@ export function QueryBar({
   onPickFromVideo,
   anchorDecisionId,
   lastSeen,
+  watch,
   actions,
 }: QueryBarProps) {
   const { message } = App.useApp();
@@ -249,6 +252,8 @@ export function QueryBar({
           )}
         </span>
       </Popover>
+
+      {watch}
 
       <span
         className="num"

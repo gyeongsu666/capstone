@@ -47,6 +47,7 @@ import { ExportButton } from '@/pages/route-tracking/ExportButton';
 import { SearchProgress } from '@/pages/route-tracking/SearchProgress';
 import { TimelineTab } from '@/pages/route-tracking/TimelineTab';
 import { AreaSection } from '@/pages/search-area/AreaSection';
+import { WatchChip } from '@/pages/search-area/WatchChip';
 import { useTrackingStore } from '@/stores/tracking';
 import { useUndoToastStore } from '@/stores/undoToast';
 import { formatElapsedSince, formatSimilarity, formatTime } from '@/utils/format';
@@ -61,7 +62,6 @@ interface SearchResult {
 const VERDICT_TEXT: Record<VerdictView, string> = { yes: '확정함', no: '제외함', hold: '보류함' };
 /** 왼쪽 확인 칸·대기열 너비, 아래 타임라인 높이. 남는 자리는 모두 지도가 쓴다 */
 const CONFIRM_WIDTH = 230;
-/** 오른쪽 감시 칸과 같은 너비(펼치면 그 위를 덮는다) */
 const QUEUE_WIDTH = 260;
 const BOTTOM_HEIGHT = 170;
 
@@ -109,7 +109,7 @@ export function RouteTrackingPage() {
   const { caseId = '' } = useParams<{ caseId: string }>();
   const { message } = App.useApp();
   const now = useNow();
-  // 대기열을 위로 쭉 펼친 상태(오른쪽 감시 칸을 덮는다)
+  // 대기열을 위로 쭉 펼친 상태(지도 오른쪽을 덮는다)
   const [queueExpanded, setQueueExpanded] = useState(false);
   const [bottomTab, setBottomTab] = useState<'timeline' | 'decisions'>('timeline');
   // 결정 기록을 위로 펼친 상태(확인 영역과 지도를 덮는다). 다른 탭을 보면 접힌다
@@ -514,6 +514,13 @@ export function RouteTrackingPage() {
           onPickFromVideo={() => setPickerOpen(true)}
           anchorDecisionId={anchorDecisionId}
           lastSeen={lastSeen}
+          watch={
+            <WatchChip
+              key={caseId}
+              caseId={caseId}
+              autoWatch={!!lastConfirmed && searchDone && !stale && !!queue && items.length === 0}
+            />
+          }
           actions={
             <>
               <ExportButton key={caseId} caseId={caseId} disabled={!route?.scenes.length} />
@@ -612,8 +619,8 @@ export function RouteTrackingPage() {
               caseId={caseId}
               pending={current && !current.outOfFilter ? current : null}
               activeCameraId={current?.scene.cameraId ?? null}
-              autoWatch={!!lastConfirmed && searchDone && !stale && !!queue && items.length === 0}
               coveredWidth={queueExpanded ? QUEUE_WIDTH : 0}
+              logExpanded={logExpanded}
             />
           </div>
           <Card
