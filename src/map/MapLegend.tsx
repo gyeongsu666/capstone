@@ -6,17 +6,21 @@ export type LegendKey =
   | 'camera'
   | 'cameraNotAnalyzed'
   | 'caseCamera'
+  | 'liveCamera'
+  | 'absentCamera'
   | 'sector'
   | 'walkEdge'
   | 'detour'
   | 'danger'
   | 'route'
   | 'routePending'
+  | 'routeRecheck'
   | 'currentCandidate'
   | 'area'
+  | 'priority'
   | 'liveAlert';
 
-const W = 22;
+const W = 16;
 const H = 14;
 
 const line = (color: string, dash: string | undefined, width: number) => (
@@ -72,6 +76,38 @@ const ITEMS: Record<LegendKey, { swatch: ReactNode; label: ReactNode }> = {
     ),
     label: '사건 영상',
   },
+  liveCamera: {
+    swatch: (
+      <svg width={W} height={H} aria-hidden>
+        <circle cx={W / 2} cy={H / 2} r={6} fill={mapColor.camera} />
+        <circle
+          cx={W / 2 + 3}
+          cy={H / 2}
+          r={2.5}
+          fill={mapColor.liveAlert}
+          stroke="#fff"
+          strokeWidth={1}
+        />
+      </svg>
+    ),
+    label: '실시간 카메라',
+  },
+  absentCamera: {
+    swatch: (
+      <svg width={W} height={H} aria-hidden>
+        <circle
+          cx={W / 2}
+          cy={H / 2}
+          r={5.5}
+          fill="#fff"
+          stroke="rgba(0,0,0,0.5)"
+          strokeWidth={1.5}
+          strokeDasharray="2.5 2"
+        />
+      </svg>
+    ),
+    label: '안 찍힘',
+  },
   sector: {
     swatch: (
       <svg width={W} height={H} aria-hidden>
@@ -111,6 +147,21 @@ const ITEMS: Record<LegendKey, { swatch: ReactNode; label: ReactNode }> = {
     swatch: line(mapColor.routePending, '5 3', 4),
     label: <span style={{ color: '#b45309' }}>확인 대기</span>,
   },
+  routeRecheck: {
+    swatch: (
+      <svg width={W} height={H} aria-hidden>
+        <circle
+          cx={W / 2}
+          cy={H / 2}
+          r={5}
+          fill="#fff"
+          stroke={mapColor.routePending}
+          strokeWidth={2}
+        />
+      </svg>
+    ),
+    label: <span style={{ color: '#b45309' }}>재확인 필요</span>,
+  },
   currentCandidate: {
     swatch: (
       <svg width={W} height={H} aria-hidden>
@@ -129,13 +180,31 @@ const ITEMS: Record<LegendKey, { swatch: ReactNode; label: ReactNode }> = {
   },
   area: {
     swatch: (
-      <svg width={W + 18} height={H} aria-hidden>
-        <rect x={1} y={2} width={12} height={10} fill={areaLevelColor.HIGH} opacity={0.75} />
-        <rect x={14} y={2} width={12} height={10} fill={areaLevelColor.MID} opacity={0.6} />
-        <rect x={27} y={2} width={12} height={10} fill={areaLevelColor.LOW} opacity={0.6} />
+      <svg width={26} height={H} aria-hidden>
+        <rect x={1} y={2} width={8} height={10} fill={areaLevelColor.HIGH} opacity={0.75} />
+        <rect x={9} y={2} width={8} height={10} fill={areaLevelColor.MID} opacity={0.6} />
+        <rect x={17} y={2} width={8} height={10} fill={areaLevelColor.LOW} opacity={0.6} />
       </svg>
     ),
-    label: '현재 위치 가능성 높음·중간·낮음',
+    label: '현재 위치 높음·중간·낮음',
+  },
+  priority: {
+    swatch: (
+      <svg width={W} height={H} aria-hidden>
+        <rect
+          x={2.5}
+          y={1.5}
+          width={11}
+          height={11}
+          rx={2}
+          fill="#fff"
+          stroke={areaLevelColor.HIGH}
+          strokeWidth={1.5}
+        />
+        <path d="M7 5 L8.5 4 V10" fill="none" stroke={areaLevelColor.HIGH} strokeWidth={1.5} />
+      </svg>
+    ),
+    label: '우선 수색 순서',
   },
   liveAlert: {
     swatch: (
@@ -163,9 +232,10 @@ export function MapLegend({ items }: { items: LegendKey[] }) {
       style={{
         display: 'flex',
         flexWrap: 'wrap',
-        gap: '4px 12px',
-        maxWidth: 520,
-        padding: '6px 10px',
+        gap: '0 8px',
+        maxWidth: 360,
+        padding: '3px 8px',
+        lineHeight: '18px',
         background: 'rgba(255,255,255,0.95)',
         border: '1px solid #e5e7eb',
         borderRadius: 6,
@@ -175,7 +245,7 @@ export function MapLegend({ items }: { items: LegendKey[] }) {
       }}
     >
       {items.map((k) => (
-        <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
           {ITEMS[k].swatch}
           {ITEMS[k].label}
         </span>

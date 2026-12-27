@@ -30,6 +30,7 @@ import {
   SearchAreaLayer,
   useLayerToggle,
   type LayerOption,
+  type LegendKey,
 } from '@/map';
 import { findCamera, toRouteMap } from '@/pages/route-tracking/routeMap';
 import { TIMELINE_STEP_MS, TIMELINE_STEPS, timelineSteps } from '@/utils/areaTimeline';
@@ -46,7 +47,7 @@ const SIDE_WIDTH = 260;
 const OVERLAY = { position: 'relative', zIndex: 11, pointerEvents: 'auto' } as const;
 
 /** 범위 안내 한 줄(범위 재생 막대와 같은 너비까지) */
-const NOTICE = { padding: '4px 10px', fontSize: 13, maxWidth: 420 } as const;
+const NOTICE = { padding: '4px 10px', fontSize: 13, maxWidth: 360 } as const;
 
 const LEVEL_LABEL: Record<AreaLevelView, string> = { high: '높음', mid: '중간', low: '낮음' };
 
@@ -66,8 +67,6 @@ interface AreaSectionProps {
   activeCameraId: string | null;
   /** 펼친 대기열이 오른쪽을 덮은 너비(0이면 안 덮음). 그만큼 알림과 영상을 왼쪽으로 옮긴다 */
   coveredWidth?: number;
-  /** 결정 기록이 지도를 덮고 있으면 알림을 오른쪽 끝에 붙여 기록의 번복 단추를 가리지 않게 한다 */
-  logExpanded?: boolean;
 }
 
 /**
@@ -80,7 +79,6 @@ export function AreaSection({
   pending,
   activeCameraId,
   coveredWidth = 0,
-  logExpanded = false,
 }: AreaSectionProps) {
   const { message } = App.useApp();
 
@@ -176,6 +174,7 @@ export function AreaSection({
   );
 
   const routeMap = useMemo(() => toRouteMap(route, cameras, pending), [route, cameras, pending]);
+  const activeCamera = findCamera(cameras, activeCameraId);
   // 지도 맞춤은 '지금' 범위의 낮음 단계에 맞춘다(재생 중에 화면이 움직이지 않게)
   const fitTo = useMemo(() => {
     const low = liveArea?.levels.find((l) => l.level === 'low');
@@ -220,6 +219,24 @@ export function AreaSection({
       />
     </div>
   ));
+
+  // 범례: 지금 지도에 실제로 그려진 표시만(켜 둔 레이어에 그 표시가 있을 때)
+  const shown: [LegendKey, boolean][] = [
+    ['area', layers.area && !!area?.levels.some((l) => l.polygons.length > 0)],
+    ['priority', layers.area && !!area?.priorityZones.length],
+    ['danger', layers.danger && zones.length > 0],
+    ['route', layers.route && routeMap.stops.some((s) => s.status === 'confirmed')],
+    ['routePending', layers.route && !!routeMap.pending],
+    ['routeRecheck', layers.route && routeMap.stops.some((s) => s.status !== 'confirmed')],
+    ['camera', layers.camera && cameras.some((c) => c.source !== 'case' && c.analyzed)],
+    ['caseCamera', layers.camera && cameras.some((c) => c.source === 'case')],
+    ['cameraNotAnalyzed', layers.camera && cameras.some((c) => !c.analyzed)],
+    ['liveCamera', layers.camera && cameras.some((c) => c.hasStream)],
+    ['absentCamera', layers.camera && cameras.some((c) => absentIds.has(c.id))],
+    ['currentCandidate', layers.camera && !!activeCamera],
+    ['liveAlert', alerts.length > 0],
+  ];
+  const legend = shown.filter(([, on]) => on).map(([k]) => k);
 
   return (
     <>
@@ -297,19 +314,7 @@ export function AreaSection({
               )}
             </>
           }
-          bottomLeft={
-            <MapLegend
-              items={[
-                ...(layers.area ? (['area'] as const) : []),
-                ...(layers.danger ? (['danger'] as const) : []),
-                ...(layers.route
-                  ? (['route', ...(pending ? (['routePending'] as const) : [])] as const)
-                  : []),
-                ...(layers.camera ? (['camera'] as const) : []),
-                ...(alerts.length ? (['liveAlert'] as const) : []),
-              ]}
-            />
-          }
+          bottomLeft={<MapLegend items={legend} />}
         >
           {layers.area && area && (
             <SearchAreaLayer
@@ -324,7 +329,7 @@ export function AreaSection({
           {layers.camera && (
             <CameraLayer
               cameras={cameras}
-              activeCameraId={findCamera(cameras, activeCameraId)?.id ?? null}
+              activeCameraId={activeCamera?.id ?? null}
               showSectors={false}
               absentCameraIds={absentIds}
               // 실시간 카메라(none 포함)는 마우스를 올리면 영상을 보여 준다(누르면 크게)
@@ -374,7 +379,7 @@ export function AreaSection({
             position: 'absolute',
             top: 52,
             bottom: 12,
-            right: coveredWidth > 0 ? coveredWidth + 12 : logExpanded ? 8 : 52,
+            right: coveredWidth > 0 ? coveredWidth + 12 : 52,
             width: SIDE_WIDTH,
             display: 'flex',
             flexDirection: 'column',
@@ -386,15 +391,13 @@ export function AreaSection({
             <div
               aria-label="출현 알림"
               style={{
-                position: 'relative',
-                zIndex: 30, // 펼친 결정 기록보다 위
+                ...OVERLAY,
                 flex: '0 1 auto',
                 minHeight: 120,
                 overflowY: 'auto',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
-                pointerEvents: 'auto',
               }}
             >
               {alertCards}

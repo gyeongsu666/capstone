@@ -42,7 +42,7 @@ export function AreaTimeline({
         display: 'flex',
         alignItems: 'center',
         gap: 10,
-        width: 420,
+        width: 360,
         maxWidth: '100%',
         boxSizing: 'border-box',
         padding: '4px 10px',

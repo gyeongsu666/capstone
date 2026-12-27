@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react';
-import { Button, Input, Popover, Space, Table, Tag, type TableProps } from 'antd';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Button, Input, Popover, Space, Spin } from 'antd';
 import { CheckOutlined, CloseOutlined, PauseOutlined, RollbackOutlined } from '@ant-design/icons';
 import type { DecisionView, VerdictView } from '@/api/view';
 import { statusColor } from '@/theme';
 import { formatDateTime, formatTime } from '@/utils/format';
 
-/** 표의 한 줄: 판단 줄, 또는 그 바로 아래에 붙는 번복 줄 */
+/** 목록의 한 줄: 판단 줄, 또는 그 바로 아래에 붙는 번복 줄 */
 interface DecisionRow {
   key: string;
   type: 'decision' | 'revert';
@@ -14,7 +14,7 @@ interface DecisionRow {
   byName: string;
 }
 
-/** 최신순 판단 목록 → 표 줄. 번복된 판단 바로 아래에 번복 줄을 둔다. */
+/** 최신순 판단 목록 → 목록 줄. 번복된 판단 바로 아래에 번복 줄을 둔다. */
 function toDecisionRows(decisions: DecisionView[]): DecisionRow[] {
   return decisions.flatMap((d) => {
     const row: DecisionRow = {
@@ -40,9 +40,22 @@ function toDecisionRows(decisions: DecisionView[]): DecisionRow[] {
 }
 
 const verdictLabel: Record<VerdictView, { text: string; icon: ReactNode; color: string }> = {
-  yes: { text: '예 (확정)', icon: <CheckOutlined />, color: statusColor.confirmed },
-  no: { text: '아니오 (제외)', icon: <CloseOutlined />, color: 'rgba(0,0,0,0.75)' },
+  yes: { text: '확정', icon: <CheckOutlined />, color: statusColor.confirmed },
+  no: { text: '제외', icon: <CloseOutlined />, color: 'rgba(0,0,0,0.75)' },
   hold: { text: '보류', icon: <PauseOutlined />, color: '#475569' },
+};
+
+const ROW: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  padding: '5px 8px',
+  borderBottom: '1px solid #f0f0f0',
+};
+const ELLIPSIS: CSSProperties = {
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
 };
 
 const revertWarning: Record<VerdictView, string> = {
@@ -51,7 +64,7 @@ const revertWarning: Record<VerdictView, string> = {
   hold: '이 후보가 대기열로 돌아가요.',
 };
 
-/** 번복 사유 입력(결정 기록 탭에서는 사유가 필수, 요청서 R3) */
+/** 번복 사유 입력(결정 기록에서는 사유가 필수, 요청서 R3) */
 function RevertForm({
   decision,
   onRevert,
@@ -66,6 +79,7 @@ function RevertForm({
   return (
     <Popover
       trigger="click"
+      placement="leftTop"
       open={open}
       onOpenChange={(o) => {
         setOpen(o);
@@ -118,13 +132,10 @@ interface DecisionLogProps {
   revertingId?: string | null;
   readOnly?: boolean;
   loading?: boolean;
-  /** 오늘이 아닌 기록이 섞이면 날짜도 표시 */
-  showDate?: boolean;
-  pagination?: TableProps<DecisionRow>['pagination'];
 }
 
 /**
- * 결정 기록: 시각, 담당자, 장면, 판단, 번복 버튼.
+ * 결정 기록: 한 건에 두 줄(장면 / 판단·담당자·시각)과 번복 버튼. 좁은 칸(260px)에 들어간다.
  * 기록은 지우지 않는다. 번복된 줄은 회색 취소선, 바로 아래에 번복 줄.
  */
 export function DecisionLog({
@@ -133,27 +144,46 @@ export function DecisionLog({
   revertingId = null,
   readOnly = false,
   loading,
-  showDate = false,
-  pagination = false,
 }: DecisionLogProps) {
-  const fmt = showDate ? formatDateTime : formatTime;
-
-  const columns: TableProps<DecisionRow>['columns'] = [
-    {
-      title: '시각',
-      key: 'at',
-      width: showDate ? 110 : 70,
-      render: (_, r) => <span className="num">{fmt(r.at)}</span>,
-    },
-    { title: '담당자', key: 'by', width: 90, render: (_, r) => r.byName },
-    {
-      title: '장면',
-      key: 'scene',
-      render: (_, r) => {
-        const sc = r.decision.scene;
-        // 장면 정보는 화면이 아는 경우만(서버 기록에는 없음). 모르면 찍힌 시각만 보여 준다
+  if (loading) return <Spin size="small" style={{ display: 'block', padding: 16 }} />;
+  if (!decisions.length)
+    return (
+      <div style={{ padding: 8, fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+        아직 판단 기록이 없어요.
+      </div>
+    );
+  return (
+    <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+      {toDecisionRows(decisions).map((r) => {
+        const d = r.decision;
+        const sc = d.scene;
+        const by = `${r.byName} ${formatTime(r.at)}`;
+        if (r.type === 'revert')
+          return (
+            <li
+              key={r.key}
+              className="num"
+              title={`${formatDateTime(r.at)} ${r.byName}${d.revert?.reason ? ` · ${d.revert.reason}` : ''}`}
+              style={{ ...ROW, paddingLeft: 40, fontSize: 12 }}
+            >
+              <span style={{ ...ELLIPSIS, color: '#b45309' }}>
+                <RollbackOutlined /> 번복{d.revert?.reason && ` · ${d.revert.reason}`}
+                <span style={{ color: 'rgba(0,0,0,0.55)' }}> · {by}</span>
+              </span>
+            </li>
+          );
+        const v = verdictLabel[d.verdict];
+        const reverted = !!d.revert;
+        const strike = reverted
+          ? { color: '#8c8c8c', textDecoration: 'line-through' as const }
+          : undefined;
         return (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <li
+            key={r.key}
+            className="num"
+            title={`${formatDateTime(r.at)} ${r.byName}`}
+            style={{ ...ROW, borderBottom: reverted ? undefined : ROW.borderBottom }}
+          >
             {sc && (
               <img
                 src={sc.thumbnailUrl}
@@ -163,82 +193,37 @@ export function DecisionLog({
                 style={{
                   borderRadius: 3,
                   objectFit: 'cover',
-                  opacity: r.decision.revert ? 0.5 : 1,
+                  flex: 'none',
+                  opacity: reverted ? 0.5 : 1,
                 }}
               />
             )}
-            <span className="num">
-              {sc ? `${sc.cameraCode} ` : r.decision.source === 'alert' ? '출현 알림 ' : '장면 '}
-              {formatTime(sc?.startAt ?? r.decision.observedAt)}
-            </span>
-            {r.type === 'decision' && r.decision.needsRecheck && (
-              <Tag color="orange" style={{ margin: 0 }}>
-                재확인 필요
-              </Tag>
+            <div style={{ flex: 1, minWidth: 0, lineHeight: '18px' }}>
+              {/* 장면 정보는 화면이 아는 경우만(서버 기록에는 없음). 모르면 찍힌 시각만 보여 준다 */}
+              <div style={{ ...ELLIPSIS, fontSize: 13, ...strike }}>
+                {sc ? `${sc.cameraCode} ` : d.source === 'alert' ? '출현 알림 ' : '장면 '}
+                {formatTime(sc?.startAt ?? d.observedAt)}
+                {d.needsRecheck && (
+                  <span style={{ marginLeft: 6, fontSize: 12, color: '#b45309' }}>재확인 필요</span>
+                )}
+              </div>
+              <div style={{ ...ELLIPSIS, fontSize: 12, color: 'rgba(0,0,0,0.55)', ...strike }}>
+                <span style={{ color: reverted ? undefined : v.color }}>
+                  {v.icon} {v.text}
+                </span>{' '}
+                · {by}
+              </div>
+            </div>
+            {!reverted && !readOnly && (
+              <RevertForm
+                decision={d}
+                loading={revertingId === d.id}
+                onRevert={(reason) => onRevert(d, reason)}
+              />
             )}
-          </span>
+          </li>
         );
-      },
-    },
-    {
-      title: '판단',
-      key: 'verdict',
-      width: 200,
-      render: (_, r) => {
-        if (r.type === 'revert') {
-          return (
-            <span style={{ display: 'inline-flex', gap: 4, color: statusColor.pending }}>
-              <RollbackOutlined />
-              번복
-              {r.decision.revert?.reason && (
-                <span style={{ color: 'rgba(0,0,0,0.55)' }}>· {r.decision.revert.reason}</span>
-              )}
-            </span>
-          );
-        }
-        const v = verdictLabel[r.decision.verdict];
-        return (
-          <span
-            style={{
-              display: 'inline-flex',
-              gap: 4,
-              color: r.decision.revert ? undefined : v.color,
-            }}
-          >
-            {v.icon}
-            {v.text}
-          </span>
-        );
-      },
-    },
-    {
-      title: '',
-      key: 'action',
-      width: 80,
-      align: 'right',
-      render: (_, r) =>
-        r.type === 'decision' && !r.decision.revert && !readOnly ? (
-          <RevertForm
-            decision={r.decision}
-            loading={revertingId === r.decision.id}
-            onRevert={(reason) => onRevert(r.decision, reason)}
-          />
-        ) : null,
-    },
-  ];
-
-  return (
-    <Table<DecisionRow>
-      size="small"
-      rowKey="key"
-      columns={columns}
-      dataSource={toDecisionRows(decisions)}
-      loading={loading}
-      pagination={pagination}
-      rowClassName={(r) =>
-        r.type === 'decision' && r.decision.revert ? 'decision-row-reverted' : ''
-      }
-      locale={{ emptyText: '아직 판단 기록이 없어요.' }}
-    />
+      })}
+    </ul>
   );
 }
