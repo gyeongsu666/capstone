@@ -43,7 +43,7 @@ export function DemoAlignButton() {
   const run = () =>
     align.mutate(60, {
       onSuccess: async (r) => {
-        // 실시간 영상은 모두 미뤄 둔다(안 찍힘 카메라는 감시를 켤 때, 재등장 카메라는 수색 화면 버튼으로 시작)
+        // 실시간 영상은 모두 미뤄 둔다(수색 화면에서 감시를 켤 때 시작)
         let live: string | null = null;
         try {
           await scheduleLive.mutateAsync({ cameras, mode: 'align' });

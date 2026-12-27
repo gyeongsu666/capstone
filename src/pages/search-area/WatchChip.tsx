@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { App, Badge, Popover, Switch, type BadgeProps } from 'antd';
 import { DownOutlined } from '@ant-design/icons';
-import { useScheduleDemoLive } from '@/api/admin';
 import { useCaseView } from '@/api/cases';
 import { isApiError } from '@/api/client';
 import { useCameras } from '@/api/map';
@@ -9,7 +8,7 @@ import { useSetWatch, useWatch } from '@/api/search';
 import type { WatchCameraStatusView, WatchStatusView } from '@/api/view';
 import { findCamera } from '@/pages/route-tracking/routeMap';
 import { WatchThresholdControl } from '@/pages/search-area/WatchThresholdControl';
-import { useIsAdmin } from '@/stores/auth';
+import { useStartReappear } from '@/pages/search-area/useStartReappear';
 import { statusColor } from '@/theme';
 import { requestNotificationPermission } from '@/utils/alertSignals';
 
@@ -39,8 +38,7 @@ export function WatchChip({ caseId, autoWatch }: WatchChipProps) {
   const { data: cameras = [] } = useCameras(caseId);
   const { data: watch } = useWatch(caseId);
   const setWatch = useSetWatch(caseId);
-  const isAdmin = useIsAdmin();
-  const scheduleLive = useScheduleDemoLive();
+  const reappear = useStartReappear(caseId, cameras);
   const readOnly = !!caseView?.closed;
 
   const onToggleWatch = () => {
@@ -51,8 +49,8 @@ export function WatchChip({ caseId, autoWatch }: WatchChipProps) {
     setWatch.mutate(turnOn, {
       onSuccess: () => {
         message.success(turnOn ? '실시간 감시를 시작했어요.' : '실시간 감시를 멈췄어요.');
-        // 시연: 감시를 켜는 순간 안 찍힘 카메라(none) 실시간 영상을 시작한다(관리자만 바꿀 수 있음)
-        if (turnOn && isAdmin) scheduleLive.mutate({ cameras, mode: 'watch' });
+        // 시연: 감시를 켜는 순간 실시간 영상과 재등장 시나리오를 함께 시작한다(관리자만 바꿀 수 있음)
+        if (turnOn) void reappear.start('watch');
       },
       onError: (e) =>
         message.error(
@@ -72,6 +70,7 @@ export function WatchChip({ caseId, autoWatch }: WatchChipProps) {
       !autoWatch ||
       autoWatchTried.current ||
       !caseView ||
+      !cameras.length || // 카메라 목록이 있어야 실시간 영상과 재등장을 함께 시작한다
       caseView.closed ||
       !watch ||
       watch.enabled
@@ -80,7 +79,7 @@ export function WatchChip({ caseId, autoWatch }: WatchChipProps) {
     autoWatchTried.current = true;
     onToggleWatch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoWatch, caseView, watch]);
+  }, [autoWatch, caseView, watch, cameras]);
 
   const status = watch ? WATCH_STATUS[watch.status] : null;
   const count = watch?.enabled ? ` ${watch.watchingCount}/${watch.cameras.length}대` : '';
