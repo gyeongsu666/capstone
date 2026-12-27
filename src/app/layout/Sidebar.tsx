@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { Badge, Button, Layout, Menu, Tooltip, type MenuProps } from 'antd';
 import {
+  DatabaseOutlined,
   EnvironmentOutlined,
   FileSearchOutlined,
   FolderOpenOutlined,
@@ -122,6 +123,7 @@ export function Sidebar({ collapsed, onToggle, alertCount = 0, alertCaseIds = []
             { key: '/admin/settings/system', icon: <SettingOutlined />, label: '시스템 설정' },
             { key: '/admin/settings/accounts', icon: <TeamOutlined />, label: '계정·권한' },
             { key: '/admin/settings/audit', icon: <FileSearchOutlined />, label: '이용 기록' },
+            { key: '/admin/settings/retention', icon: <DatabaseOutlined />, label: '데이터 보관' },
           ],
         },
         { type: 'group', label: '수색 (사용자 기능)', children: searchItems },
@@ -137,10 +139,7 @@ export function Sidebar({ collapsed, onToggle, alertCount = 0, alertCaseIds = []
       )
     : groupedItems;
 
-  // 데이터 보관 탭은 사이드바 메뉴가 없으므로 시스템 설정을 선택 표시
-  const selectedKey = pathname.startsWith('/admin/settings/retention')
-    ? '/admin/settings/system'
-    : pathname.replace(/\/$/, '');
+  const selectedKey = pathname.replace(/\/$/, '');
 
   // 세션이 지워지면 RequireAuth가 로그인 화면으로 보낸다
   const logout = () => logoutMutation.mutate();
