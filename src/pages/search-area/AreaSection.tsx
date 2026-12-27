@@ -425,7 +425,7 @@ export function AreaSection({
               width: SIDE_WIDTH,
               maxHeight: 'calc(100% - 64px)',
               overflowY: 'auto',
-              zIndex: 11,
+              zIndex: 30, // 펼친 결정 기록보다 위
               display: 'flex',
               flexDirection: 'column',
               gap: 8,

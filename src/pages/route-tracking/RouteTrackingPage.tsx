@@ -49,7 +49,7 @@ import { TimelineTab } from '@/pages/route-tracking/TimelineTab';
 import { AreaSection } from '@/pages/search-area/AreaSection';
 import { useTrackingStore } from '@/stores/tracking';
 import { useUndoToastStore } from '@/stores/undoToast';
-import { formatElapsedSince, formatTime } from '@/utils/format';
+import { formatElapsedSince, formatSimilarity, formatTime } from '@/utils/format';
 import { useNow } from '@/utils/useNow';
 
 /** 마지막 후보 검색에서 새로 나온 후보("새 후보" 표시) */
@@ -83,6 +83,21 @@ function Center({ children }: { children: ReactNode }) {
 }
 
 /** 확정 장면이 없을 때의 첫 검색, 전체 시간 다시 검색 */
+/** 아래 줄 칸(대기열, 결정 기록)을 위로 펼치고 접는 단추 */
+function ExpandButton({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  return (
+    <Button
+      size="small"
+      type="text"
+      icon={expanded ? <DownOutlined /> : <UpOutlined />}
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      {expanded ? '접기' : '펼치기'}
+    </Button>
+  );
+}
+
 const ALL_TIMES_LABEL = '모든 카메라·모든 시간(시각 순)';
 
 /**
@@ -96,6 +111,10 @@ export function RouteTrackingPage() {
   const now = useNow();
   // 대기열을 위로 쭉 펼친 상태(오른쪽 감시 칸을 덮는다)
   const [queueExpanded, setQueueExpanded] = useState(false);
+  const [bottomTab, setBottomTab] = useState<'timeline' | 'decisions'>('timeline');
+  // 결정 기록을 위로 펼친 상태(확인 영역과 지도를 덮는다). 다른 탭을 보면 접힌다
+  const [logOpen, setLogOpen] = useState(false);
+  const logExpanded = logOpen && bottomTab === 'decisions';
   const fileInput = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
 
@@ -369,6 +388,8 @@ export function RouteTrackingPage() {
               }
               readOnly={readOnly || stale}
               readOnlyReason={readOnly ? undefined : '다시 검색해야 판단할 수 있어요.'}
+              // 결정 기록이 확인 영역을 덮은 동안에는 안 보이는 후보를 판단하지 않게 끈다
+              shortcuts={!logExpanded}
             />
           </div>
           {otherDecision && (
@@ -429,17 +450,21 @@ export function RouteTrackingPage() {
   const queuePanel = (
     <Card
       size="small"
-      title={<span title={viewingAll ? ALL_TIMES_LABEL : anchorLabel}>대기열 {items.length}</span>}
+      title={
+        <span className="num" title={viewingAll ? ALL_TIMES_LABEL : anchorLabel}>
+          대기열 {items.length}
+          {query && (
+            <span
+              title="이 유사도보다 낮은 후보는 보여 주지 않아요"
+              style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: 'rgba(0,0,0,0.55)' }}
+            >
+              기준 {formatSimilarity(query.threshold)}
+            </span>
+          )}
+        </span>
+      }
       extra={
-        <Button
-          size="small"
-          type="text"
-          icon={queueExpanded ? <DownOutlined /> : <UpOutlined />}
-          aria-expanded={queueExpanded}
-          onClick={() => setQueueExpanded(!queueExpanded)}
-        >
-          {queueExpanded ? '접기' : '펼치기'}
-        </Button>
+        <ExpandButton expanded={queueExpanded} onToggle={() => setQueueExpanded(!queueExpanded)} />
       }
       style={{
         position: 'absolute',
@@ -458,7 +483,6 @@ export function RouteTrackingPage() {
         <CandidateQueue
           newIds={result?.newIds}
           queue={queue}
-          threshold={query.threshold}
           activeId={current?.id ?? null}
           onSelect={onPick}
           dimmed={searching || stale}
@@ -573,7 +597,15 @@ export function RouteTrackingPage() {
             flexDirection: 'column',
           }}
         >
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: 'flex',
+              gap: 8,
+              marginBottom: BOTTOM_HEIGHT + 8,
+            }}
+          >
             <div style={{ width: CONFIRM_WIDTH, flex: 'none' }}>{centerContent()}</div>
             <AreaSection
               key={caseId}
@@ -587,48 +619,53 @@ export function RouteTrackingPage() {
           <Card
             size="small"
             style={{
-              height: BOTTOM_HEIGHT,
-              flex: 'none',
-              marginTop: 8,
-              marginRight: QUEUE_WIDTH + 8,
+              position: 'absolute',
+              left: 0,
+              right: QUEUE_WIDTH + 8,
+              bottom: 0,
+              height: logExpanded ? '100%' : BOTTOM_HEIGHT,
+              zIndex: 20,
+              boxShadow: logExpanded ? '0 4px 16px rgba(0,0,0,0.18)' : undefined,
             }}
-            styles={{ body: { paddingTop: 0, height: '100%', overflow: 'hidden' } }}
+            styles={{
+              body: { paddingTop: 0, height: '100%', display: 'flex', flexDirection: 'column' },
+            }}
           >
             <Tabs
               size="small"
+              activeKey={bottomTab}
+              onChange={(k) => setBottomTab(k as typeof bottomTab)}
+              tabBarStyle={{ marginBottom: 12 }}
+              tabBarExtraContent={
+                bottomTab === 'decisions' && (
+                  <ExpandButton expanded={logOpen} onToggle={() => setLogOpen(!logOpen)} />
+                )
+              }
               items={[
-                {
-                  key: 'timeline',
-                  label: '타임라인',
-                  children: (
-                    <div style={{ height: BOTTOM_HEIGHT - 58, overflow: 'auto' }}>
-                      <TimelineTab
-                        caseId={caseId}
-                        route={route}
-                        pending={!stale && current && !current.outOfFilter ? current : null}
-                      />
-                    </div>
-                  ),
-                },
+                { key: 'timeline', label: '타임라인' },
                 {
                   key: 'decisions',
                   label: `결정 기록 ${decisions.length ? decisions.length : ''}`,
-                  children: (
-                    <div style={{ height: BOTTOM_HEIGHT - 58, overflow: 'auto' }}>
-                      <DecisionLog
-                        decisions={decisions}
-                        onRevert={onRevert}
-                        revertingId={
-                          revert.isPending ? (revert.variables?.decisionId ?? null) : null
-                        }
-                        readOnly={readOnly}
-                        loading={decisionsLoading}
-                      />
-                    </div>
-                  ),
                 },
               ]}
             />
+            <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+              {bottomTab === 'timeline' ? (
+                <TimelineTab
+                  caseId={caseId}
+                  route={route}
+                  pending={!stale && current && !current.outOfFilter ? current : null}
+                />
+              ) : (
+                <DecisionLog
+                  decisions={decisions}
+                  onRevert={onRevert}
+                  revertingId={revert.isPending ? (revert.variables?.decisionId ?? null) : null}
+                  readOnly={readOnly}
+                  loading={decisionsLoading}
+                />
+              )}
+            </div>
           </Card>
           {queuePanel}
         </div>
