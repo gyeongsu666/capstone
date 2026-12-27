@@ -45,6 +45,9 @@ const SIDE_WIDTH = 260;
 
 const OVERLAY = { position: 'relative', zIndex: 11, pointerEvents: 'auto' } as const;
 
+/** 범위 안내 한 줄(범위 재생 막대와 같은 너비까지) */
+const NOTICE = { padding: '4px 10px', fontSize: 13, maxWidth: 420 } as const;
+
 const LEVEL_LABEL: Record<AreaLevelView, string> = { high: '높음', mid: '중간', low: '낮음' };
 
 type LayerKey = 'area' | 'danger' | 'route' | 'camera';
@@ -247,22 +250,52 @@ export function AreaSection({
             </div>
           }
           belowTopLeft={
-            liveArea && (
-              <AreaTimeline
-                basisIso={tl?.basis ?? liveArea.basisObservedAt}
-                steps={
-                  steps.length
-                    ? steps
-                    : timelineSteps(liveArea.basisObservedAt, new Date(liveArea.asOf).getTime())
-                }
-                index={stepIdx === null || stepIdx < 0 ? TIMELINE_STEPS : stepIdx}
-                onIndex={moveTimeline}
-                playing={areaPlaying}
-                onTogglePlay={toggleAreaPlay}
-                loaded={loadedSteps}
-                started={!!tl}
-              />
-            )
+            <>
+              {liveArea && (
+                <AreaTimeline
+                  basisIso={tl?.basis ?? liveArea.basisObservedAt}
+                  steps={
+                    steps.length
+                      ? steps
+                      : timelineSteps(liveArea.basisObservedAt, new Date(liveArea.asOf).getTime())
+                  }
+                  index={stepIdx === null || stepIdx < 0 ? TIMELINE_STEPS : stepIdx}
+                  onIndex={moveTimeline}
+                  playing={areaPlaying}
+                  onTogglePlay={toggleAreaPlay}
+                  loaded={loadedSteps}
+                  started={!!tl}
+                />
+              )}
+              {/* 범위에 대한 안내라 범위 재생 막대 바로 아래에 둔다 */}
+              {unavailable && <Alert type="info" message={unavailable} closable style={NOTICE} />}
+              {/* 안 찍힌 카메라 안내는 지도에 '미포함'으로 보이니 글로는 띄우지 않음 */}
+              {area?.warnings
+                .filter((w) => w.code !== 'ABSENCE_APPLIED')
+                .map((w) => (
+                  <Alert key={w.code} type="info" message={w.message} closable style={NOTICE} />
+                ))}
+              {area && area.dangerOverlaps.length > 0 && (
+                <Alert
+                  type="error"
+                  style={NOTICE}
+                  showIcon
+                  icon={<WarningFilled />}
+                  message={
+                    <span
+                      title={area.dangerOverlaps
+                        .map(
+                          (o) =>
+                            `${o.name}: 위험도 ${severityLabel[o.severity]}, 가능성 ${LEVEL_LABEL[o.level]}`,
+                        )
+                        .join('\n')}
+                    >
+                      위험 지역 겹침: {area.dangerOverlaps.map((o) => o.name).join(', ')}
+                    </span>
+                  }
+                />
+              )}
+            </>
           }
           bottomLeft={
             <MapLegend
@@ -335,7 +368,7 @@ export function AreaSection({
             ) : null;
           })}
         </KakaoMap>
-        {/* 지도 위 오른쪽: 위에 출현 알림·안내, 아래에 실시간 영상. 빈 곳은 지도를 그대로 끌 수 있다 */}
+        {/* 지도 위 오른쪽: 위에 출현 알림, 아래에 실시간 영상. 빈 곳은 지도를 그대로 끌 수 있다 */}
         <div
           style={{
             position: 'absolute',
@@ -367,34 +400,6 @@ export function AreaSection({
               {alertCards}
             </div>
           )}
-          <div style={{ ...OVERLAY, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {unavailable && <Alert type="info" message={unavailable} closable />}
-            {/* 안 찍힌 카메라 안내는 지도에 '미포함'으로 보이니 글로는 띄우지 않음 */}
-            {area?.warnings
-              .filter((w) => w.code !== 'ABSENCE_APPLIED')
-              .map((w) => (
-                <Alert key={w.code} type="info" message={w.message} closable />
-              ))}
-            {area && area.dangerOverlaps.length > 0 && (
-              <Alert
-                type="error"
-                showIcon
-                icon={<WarningFilled />}
-                message={
-                  <span
-                    title={area.dangerOverlaps
-                      .map(
-                        (o) =>
-                          `${o.name}: 위험도 ${severityLabel[o.severity]}, 가능성 ${LEVEL_LABEL[o.level]}`,
-                      )
-                      .join('\n')}
-                  >
-                    위험 지역 겹침: {area.dangerOverlaps.map((o) => o.name).join(', ')}
-                  </span>
-                }
-              />
-            )}
-          </div>
           <div
             style={{
               ...OVERLAY,
